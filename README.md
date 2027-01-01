@@ -4,8 +4,8 @@
 
 See your home live from anywhere, on a phone or a computer. This integration
 connects your Home Assistant to [home.lambforge.com](https://home.lambforge.com),
-or to a server of your own. No VPN and no open port: your home calls out, nobody
-calls in.
+where anybody can make an account. No VPN and no open port: your home calls out,
+nobody calls in.
 
 - **You choose what is seen.** Nothing at the start. What you do not choose never
   leaves Home Assistant, its name neither
@@ -18,12 +18,39 @@ Home Assistant project.
 
 ![An invented home: rooms with temperatures, sun, batteries, grid and water](images/house.png)
 
-The home in the picture is invented.
+Touch a room or a thing to see what is in it. Or ask where the electricity comes
+from now, and where it goes:
+
+![The same home in the evening: the battery and the grid power it](images/electricity.png)
+
+On a phone:
+
+<p>
+  <img src="images/phone-now.png" width="32%" alt="Now">
+  <img src="images/phone-electricity.png" width="32%" alt="Electricity">
+  <img src="images/phone-room.png" width="32%" alt="One room">
+</p>
+
+The homes in the pictures are invented. On the first page of
+[home.lambforge.com](https://home.lambforge.com) there is one to play with, in all
+four seasons, before you make an account or install anything:
+
+![The home of the first page on a winter evening](images/demo.png)
 
 ## What you need
 
-Home Assistant 2026.10.4 or newer. At the time of writing registration at
-home.lambforge.com is by invitation.
+- Home Assistant 2026.10.4 or newer
+- An account at home.lambforge.com. Registration is open to everybody
+
+To make the account:
+
+1. Open [home.lambforge.com](https://home.lambforge.com) and select
+   **Connect your home**
+2. Select **Continue with Google**. Or select **Create an account** and type your
+   e-mail: you get a link, and choose a password there
+3. You are back on the page, which asks for the name of your home and gives you a
+   code for Home Assistant. Take the code when the integration is installed: see
+   [Connect](#connect)
 
 ## Install
 
@@ -52,17 +79,17 @@ Or open it with one link:
 
 ## Connect
 
-1. Sign in on your page, choose **Connect a home**, give it a name and take the
-   code. It works once, for ten minutes
+1. Sign in at [home.lambforge.com](https://home.lambforge.com), choose
+   **Connect a home**, give it a name and take the code. It works once, for ten
+   minutes
 2. In Home Assistant open **Settings** > **Devices & services**, select
    **Add integration** and look for **Lambforge Home**
-3. Type the code. Leave the server address as it is, unless you have a server of
-   your own
+3. Type the code. Leave the server address as it is
 4. Select **Propose for me**, look at the list, and submit. Your page draws the
    house: look at it there and save it
 
 Type only a code that you made yourself: whoever made it will see what you choose
-to show.
+to show, and can let others look at it.
 
 ## Choose what is seen
 
@@ -116,6 +143,11 @@ The server keeps your account, the name you gave the home, when it was last
 connected, and a hash of the token of this home. What you chose is not encrypted
 from the server itself: it reads it to pass it on, and forgets it.
 
+You can let another person look at your home, with a link that you send. Of them the
+server keeps the account, its name at that moment and since when; of a link nobody
+used yet a hash, and when it ends. They can change nothing, and you remove them at
+any time.
+
 ## No commands
 
 The server can ask this integration for four things, and the whole list is in
@@ -124,9 +156,10 @@ as it is now, its changes while somebody looks, to keep how the page looks, and 
 stop because you disconnected it. Anything else is refused. None of them calls an
 action of Home Assistant.
 
-## A server of your own, or another account
+## Another server, or another account
 
-Type the address of your server when you connect. It has to begin with
+The server is not published, so home.lambforge.com is the one to use. The form takes
+an address in case that changes. It has to begin with
 `https://`; `http://` is accepted only for a server inside your home network.
 
 To move a connected home, open the three dots menu of its entry in
