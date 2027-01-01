@@ -11,6 +11,9 @@ CONF_CODE: Final = "code"
 CONF_TOKEN: Final = "token"
 CONF_HOME_ID: Final = "home_id"
 CONF_ENTITIES: Final = "entities"
+# Offered and not taken, or taken away: not offered again.
+CONF_DECLINED: Final = "declined"
+CONF_ADD: Final = "add"
 
 # The server takes no more.
 MAX_ENTITIES: Final = 300
@@ -20,6 +23,9 @@ MAX_TEXT: Final = 255
 
 # What we speak: 2 = keeps how the page looks. The lower of the two is used.
 PROTOCOL: Final = 2
+
+# A proposal a person can look through.
+MAX_PROPOSED: Final = 60
 
 # How the page of the house looks (house.py; `SETUP_LIMITS` of the server).
 MAX_PARTS: Final = 60

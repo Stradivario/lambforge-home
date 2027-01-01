@@ -1,0 +1,147 @@
+[
+  {
+    "about": "two inverters and four packs",
+    "things": [
+      ["Inverter 1 PV1 power", 1000, "W", "power", null],
+      ["Inverter 1 PV2 power", 800, "W", "power", null],
+      ["Inverter 1 PV power", 1800, "W", "power", null],
+      ["Inverter 1 PV energy today", 7.5, "kWh", "energy", "SOLAR"],
+      ["Inverter 1 battery power", 400, "W", "power", null],
+      ["Inverter 1 battery SOC", 50, "%", "battery", null],
+      ["Inverter 1 grid L1 power", 100, "W", "power", null],
+      ["Inverter 1 grid L2 power", 50, "W", "power", null],
+      ["Inverter 1 grid energy import today", 1.2, "kWh", "energy", "GRID"],
+      ["Inverter 1 load power", 2000, "W", "power", null],
+      ["Inverter 1 max charge power", 5000, "W", "power", null],
+      ["Inverter 2 PV1 power", 1200, "W", "power", null],
+      ["Inverter 2 PV2 power", 600, "W", "power", null],
+      ["Inverter 2 PV power", 1800, "W", "power", null],
+      ["Inverter 2 PV energy today", 7.5, "kWh", "energy", "SOLAR"],
+      ["Inverter 2 battery power", 0, "W", "power", null],
+      ["Inverter 2 battery SOC", 50, "%", "battery", null],
+      ["Inverter 2 grid L1 power", 100, "W", "power", null],
+      ["Inverter 2 grid L2 power", 50, "W", "power", null],
+      ["Inverter 2 grid energy import today", 1.2, "kWh", "energy", "GRID"],
+      ["Inverter 2 load power", 2000, "W", "power", null],
+      ["Inverter 2 max charge power", 5000, "W", "power", null],
+      ["Battery 1 SOC", 61, "%", "battery", null],
+      ["Battery 2 SOC", 62, "%", "battery", null],
+      ["Battery 3 SOC", 63, "%", "battery", null],
+      ["Battery 4 SOC", 64, "%", "battery", null],
+      ["Battery 1 power", 100, "W", "power", null],
+      ["Battery 2 power", 100, "W", "power", null],
+      ["Battery 1 cell 3 SOC", 61, "%", "battery", null],
+      ["Front door sensor battery", 31, "%", "battery", null],
+      ["Oven power", 1500, "W", "power", null],
+      ["Washing machine consumption", 300, "W", "power", null]
+    ],
+    "found": ["SOLAR: Inverter 1 PV power", "SOLAR: Inverter 2 PV power", "BATTERY: Inverter 1 battery power", "BATTERY: Inverter 2 battery power", "BATTERY_LEVEL: Battery 1 SOC", "BATTERY_LEVEL: Battery 2 SOC", "BATTERY_LEVEL: Battery 3 SOC", "BATTERY_LEVEL: Battery 4 SOC", "GRID: Inverter 1 grid L1 power", "GRID: Inverter 1 grid L2 power", "GRID: Inverter 2 grid L1 power", "GRID: Inverter 2 grid L2 power", "LOAD: Inverter 1 load power", "LOAD: Inverter 2 load power"]
+  },
+  {
+    "about": "a total that says so",
+    "things": [
+      ["Total PV power", 3000, "W", "power", null],
+      ["Inverter 1 PV power", 1800, "W", "power", null],
+      ["Inverter 2 PV power", 1200, "W", "power", null]
+    ],
+    "found": ["SOLAR: Total PV power"]
+  },
+  {
+    "about": "a total that the numbers prove",
+    "things": [
+      ["PV power", 3000, "W", "power", null],
+      ["Inverter 1 PV power", 1800, "W", "power", null],
+      ["Inverter 2 PV power", 1200, "W", "power", null]
+    ],
+    "found": ["SOLAR: PV power"]
+  },
+  {
+    "about": "three inverters, the first without a number",
+    "things": [
+      ["Inverter PV power", 1000, "W", "power", null],
+      ["Inverter PV power 2", 900, "W", "power", null],
+      ["Inverter PV power 3", 800, "W", "power", null]
+    ],
+    "found": ["SOLAR: Inverter PV power", "SOLAR: Inverter PV power 2", "SOLAR: Inverter PV power 3"]
+  },
+  {
+    "about": "only strings",
+    "things": [
+      ["PV1 power", 500, "W", "power", null],
+      ["PV2 power", 300, "W", "power", null]
+    ],
+    "found": ["SOLAR: PV1 power", "SOLAR: PV2 power"]
+  },
+  {
+    "about": "what the person said is not guessed again",
+    "things": [
+      ["Roof", 2.4, "kW", "power", "SOLAR"],
+      ["Solar power of the neighbour", 900, "W", "power", null],
+      ["Charge", 64, "%", "battery", "BATTERY_LEVEL"]
+    ],
+    "found": ["SOLAR: Roof", "BATTERY_LEVEL: Charge"]
+  },
+  {
+    "about": "each its own way",
+    "things": [
+      ["Grid import power", 0, "W", "power", null],
+      ["Grid export power", 700, "W", "power", null],
+      ["Battery charging power", 900, "W", "power", null],
+      ["Battery discharging power", 0, "W", "power", null]
+    ],
+    "found": ["BATTERY: Battery charging power", "BATTERY: Battery discharging power", "GRID: Grid import power", "GRID: Grid export power"]
+  },
+  {
+    "about": "one that has both ways is taken alone",
+    "things": [
+      ["Grid power", -700, "W", "power", null],
+      ["Grid import power", 0, "W", "power", null],
+      ["Grid export power", 700, "W", "power", null]
+    ],
+    "found": ["GRID: Grid power"]
+  },
+  {
+    "about": "only the energy of the day",
+    "things": [
+      ["Roof east", 7.5, "kWh", "energy", "SOLAR"],
+      ["Roof west", 4.1, "kWh", "energy", "SOLAR"],
+      ["House consumption today", 9, "kWh", "energy", null]
+    ],
+    "found": ["SOLAR: Roof east", "SOLAR: Roof west", "LOAD: House consumption today"]
+  },
+  {
+    "about": "in Bulgarian",
+    "things": [
+      ["Инвертор 1 слънце", 1500, "W", "power", null],
+      ["Инвертор 2 слънце", 1100, "W", "power", null],
+      ["Мощност от мрежата", 300, "W", "power", null],
+      ["Консумация на къщата", 2900, "W", "power", null],
+      ["Консумация на фурната", 1200, "W", "power", null],
+      ["Батерия 1 заряд", 40, "%", null, null],
+      ["Батерия 2 заряд", 60, "%", null, null],
+      ["Батерия на входната врата", 12, "%", "battery", null],
+      ["Прогноза слънце днес", 21, "kWh", "energy", null],
+      ["Ниво на резервоара", 80, "%", null, null]
+    ],
+    "found": ["SOLAR: Инвертор 1 слънце", "SOLAR: Инвертор 2 слънце", "BATTERY_LEVEL: Батерия 1 заряд", "BATTERY_LEVEL: Батерия 2 заряд", "GRID: Мощност от мрежата", "LOAD: Консумация на къщата", "WATER: Ниво на резервоара"]
+  },
+  {
+    "about": "water by its class",
+    "things": [
+      ["Cistern", 3, "m³", "volume_storage", null],
+      ["Meter", 120, "m³", "water", "WATER"],
+      ["Garden flow", 4, "L/min", "volume_flow_rate", null],
+      ["Well", 40, "%", null, null]
+    ],
+    "found": ["WATER: Cistern", "WATER: Garden flow"]
+  },
+  {
+    "about": "nothing of it",
+    "things": [
+      ["Kitchen", 21, "°C", "temperature", null],
+      ["Oven", 300, "W", "power", null],
+      ["Phone", 80, "%", "battery", null]
+    ],
+    "found": []
+  }
+]

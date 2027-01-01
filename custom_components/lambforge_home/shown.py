@@ -70,6 +70,30 @@ def looks_same(old: State | None, new: State | None) -> bool:
     )
 
 
+def area_of(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Its own area, else the one of its device."""
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None:
+        return None
+    if entry.area_id or entry.device_id is None:
+        return entry.area_id
+    device = dr.async_get(hass).async_get(entry.device_id)
+    return device.area_id if device else None
+
+
+async def energy_sources(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Read the Energy settings of Home Assistant; empty when there are none."""
+    if "energy" not in hass.config.components:
+        return []
+    try:
+        energy = await async_import_module(hass, "homeassistant.components.energy.data")
+        manager = await energy.async_get_manager(hass)
+        return list((manager.data or {}).get("energy_sources", []))
+    except (ImportError, AttributeError) as error:
+        _LOGGER.debug("No Energy settings: %s", type(error).__name__)
+        return []
+
+
 class Shown:
     """The chosen entities, and what of them is sent."""
 
@@ -84,20 +108,9 @@ class Shown:
 
         Only for what was chosen. Without it the home is shown all the same.
         """
-        if "energy" not in self._hass.config.components:
-            return
-        try:
-            energy = await async_import_module(
-                self._hass, "homeassistant.components.energy.data"
-            )
-            manager = await energy.async_get_manager(self._hass)
-            sources = (manager.data or {}).get("energy_sources", [])
-        except (ImportError, AttributeError) as error:
-            _LOGGER.debug("No Energy settings: %s", type(error).__name__)
-            return
         self._roles = {
             entity_id: role
-            for source in sources
+            for source in await energy_sources(self._hass)
             for field, role in _ROLES.get(source["type"], {}).items()
             if (entity_id := source.get(field)) in self.ids
         }
@@ -142,7 +155,7 @@ class Shown:
         Also of what is not there for a moment: it is still chosen.
         """
         entities = {one for one in self.ids if may_be_shown(self._hass, one)}
-        return entities, {self._area_of(one) or "" for one in entities}
+        return entities, {area_of(self._hass, one) or "" for one in entities}
 
     def changes(self, ids: Iterable[str]) -> tuple[list[dict[str, Any]], list[str]]:
         """Return these as they are now, and which of them are not there."""
@@ -163,20 +176,10 @@ class Shown:
         return {
             "id": state.entity_id,
             "name": _cut(state.name),
-            "areaId": self._area_of(state.entity_id),
+            "areaId": area_of(self._hass, state.entity_id),
             "state": _cut(state.state),
             "unit": _cut(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)),
             "deviceClass": _cut(state.attributes.get(ATTR_DEVICE_CLASS)),
             "role": self._roles.get(state.entity_id),
             "changedAt": state.last_changed.isoformat(),
         }
-
-    def _area_of(self, entity_id: str) -> str | None:
-        """Its own area, else the one of its device."""
-        entry = er.async_get(self._hass).async_get(entity_id)
-        if entry is None:
-            return None
-        if entry.area_id or entry.device_id is None:
-            return entry.area_id
-        device = dr.async_get(self._hass).async_get(entry.device_id)
-        return device.area_id if device else None

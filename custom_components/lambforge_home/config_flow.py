@@ -11,16 +11,23 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
+    FlowType,
     OptionsFlowWithReload,
 )
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
+from homeassistant.helpers.selector import (
+    BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
+)
 
 from .address import InsecureAddress, InvalidAddress, parse_address
 from .api import CannotConnect, Refused, pair
 from .const import (
+    CONF_ADD,
     CONF_CODE,
+    CONF_DECLINED,
     CONF_ENTITIES,
     CONF_HOME_ID,
     CONF_SERVER,
@@ -29,7 +36,9 @@ from .const import (
     DOMAIN,
     DOMAINS,
     MAX_ENTITIES,
+    MAX_PROPOSED,
 )
+from .propose import NOTHING, Proposal, news, propose
 from .shown import may_be_shown
 
 
@@ -47,6 +56,14 @@ class LambforgeHomeConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Connect for the first time."""
         return await self._async_pair("user", DEFAULT_SERVER, user_input)
+
+    async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
+        """Connected: go on with what may be seen, in the same window."""
+        flow = await self.hass.config_entries.options.async_init(
+            result["result"].entry_id
+        )
+        result["next_flow"] = (FlowType.OPTIONS_FLOW, flow["flow_id"])
+        return result
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
@@ -145,42 +162,151 @@ class LambforgeHomeConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ChooseFlow(OptionsFlowWithReload):
-    """Which entities may be seen. None, until the person says so."""
+    """Which entities may be seen. None, until the person says so.
+
+    A proposal is only a list that is filled in already: it is here, in the form,
+    and nothing of it is kept or sent before the person submits it.
+    """
+
+    # what was put in the list for them in this flow
+    _offered: frozenset[str] = frozenset()
+    # the summary above the list, the same when the form comes back
+    _summary: dict[str, str] = {}
+
+    @property
+    def _chosen(self) -> list[str]:
+        return list(self.config_entry.options.get(CONF_ENTITIES, []))
+
+    @property
+    def _declined(self) -> set[str]:
+        return set(self.config_entry.options.get(CONF_DECLINED, []))
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Show the choice, and keep it here in Home Assistant."""
-        errors: dict[str, str] = {}
-        refused: list[str] = []
-        chosen = self.config_entry.options.get(CONF_ENTITIES, [])
+        """Ask how to begin, or show what is chosen."""
+        if self._chosen:
+            return await self.async_step_choose()
+        return self.async_show_menu(step_id="init", menu_options=["propose", "choose"])
+
+    async def async_step_propose(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show what is worth seeing, for the person to confirm."""
         if user_input is not None:
-            # an emptied field does not come at all
-            chosen = user_input.get(CONF_ENTITIES, [])
-            refused = [one for one in chosen if not may_be_shown(self.hass, one)]
-            if refused:
-                errors[CONF_ENTITIES] = "left_out"
-            elif len(chosen) > MAX_ENTITIES:
-                errors[CONF_ENTITIES] = "too_many"
-            else:
-                return self.async_create_entry(data={CONF_ENTITIES: chosen})
-        schema = probatio.Schema(
-            {
-                probatio.Optional(CONF_ENTITIES): EntitySelector(
-                    EntitySelectorConfig(
-                        multiple=True, filter=[{"domain": list(DOMAINS)}]
-                    )
-                )
-            }
-        )
+            return self._keep("propose", user_input)
+        proposal = await propose(self.hass)
+        if not proposal.found:
+            return self._form("choose", [], errors={"base": "nothing_found"})
+        return self._offer("propose", [], proposal)
+
+    async def async_step_choose(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the list as it is; new things are added to it only when asked."""
+        new = await self._news(self._chosen)
+        if user_input is None:
+            return self._form("choose", self._chosen, new=len(new.found))
+        if not user_input.get(CONF_ADD):
+            return self._keep("choose", user_input, new=len(new.found))
+        chosen = user_input.get(CONF_ENTITIES, [])
+        return self._offer("more", chosen, await self._news(chosen))
+
+    async def async_step_more(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the choice with what was added to it."""
+        return self._keep("more", user_input or {})
+
+    def _offer(
+        self, step: str, chosen: list[str], proposal: Proposal
+    ) -> ConfigFlowResult:
+        """Put it in the list, with a summary above."""
+        offer = proposal.first(min(MAX_PROPOSED, max(0, MAX_ENTITIES - len(chosen))))
+        self._offered = frozenset(offer.found)
+        self._summary = _counts(offer)
+        return self._form(step, [*chosen, *offer.found])
+
+    async def _news(self, chosen: list[str]) -> Proposal:
+        """What could be added. What was taken away once is not pushed again."""
+        if not self._chosen:
+            return NOTHING
+        proposal = news(self.hass, await propose(self.hass), chosen)
+        return proposal.without(self._declined | (set(self._chosen) - set(chosen)))
+
+    def _keep(
+        self, step: str, user_input: dict[str, Any], new: int = 0
+    ) -> ConfigFlowResult:
+        """Keep the choice here in Home Assistant."""
+        # an emptied field does not come at all
+        chosen = user_input.get(CONF_ENTITIES, [])
+        refused = [one for one in chosen if not may_be_shown(self.hass, one)]
+        if refused or len(chosen) > MAX_ENTITIES:
+            return self._form(
+                step,
+                chosen,
+                errors={CONF_ENTITIES: "left_out" if refused else "too_many"},
+                refused=refused,
+                new=new,
+            )
+        known = self._declined | self._offered | set(self._chosen)
+        declined = sorted(known - set(chosen))
+        data: dict[str, Any] = {CONF_ENTITIES: chosen}
+        # with an empty choice everything starts over
+        if chosen and declined:
+            data[CONF_DECLINED] = declined
+        return self.async_create_entry(data=data)
+
+    def _form(
+        self,
+        step: str,
+        entities: list[str],
+        *,
+        errors: dict[str, str] | None = None,
+        refused: list[str] | None = None,
+        new: int = 0,
+    ) -> ConfigFlowResult:
+        fields: dict[Any, Any] = {
+            probatio.Optional(CONF_ENTITIES): EntitySelector(
+                EntitySelectorConfig(multiple=True, filter=[{"domain": list(DOMAINS)}])
+            )
+        }
+        if new:
+            fields[probatio.Optional(CONF_ADD, default=False)] = BooleanSelector()
         return self.async_show_form(
-            step_id="init",
+            step_id=step,
             data_schema=self.add_suggested_values_to_schema(
-                schema, {CONF_ENTITIES: chosen}
+                probatio.Schema(fields), {CONF_ENTITIES: entities}
             ),
-            errors=errors,
+            errors=errors or {},
             description_placeholders={
                 "max": str(MAX_ENTITIES),
-                "entities": ", ".join(refused),
+                "server": self.config_entry.data[CONF_SERVER],
+                "new": str(new),
+                "entities": ", ".join(refused or []),
+                **self._summary,
             },
         )
+
+
+def _counts(proposal: Proposal) -> dict[str, str]:
+    """The numbers of the summary above the list."""
+    return {
+        "count": str(len(proposal.found)),
+        "left": str(proposal.more),
+        "rooms": str(proposal.count_rooms()),
+        **{
+            name: str(proposal.count(*kinds))
+            for name, kinds in {
+                "temperatures": ("TEMPERATURE", "HUMIDITY"),
+                "lights": ("LIGHT",),
+                "contacts": ("CONTACT",),
+                "heating": ("HEAT",),
+                "sun": ("SOLAR",),
+                "battery": ("BATTERY",),
+                "grid": ("GRID",),
+                "load": ("LOAD",),
+                "water": ("WATER",),
+            }.items()
+        },
+    }

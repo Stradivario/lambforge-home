@@ -50,14 +50,44 @@
       "reconfigure_successful": "This home is connected with the new code. The page it was on before still lists it, without a connection: disconnect it there."
     },
     "create_entry": {
-      "default": "Connected. Nothing is shown yet: open the integration, choose Configure and pick what may be seen."
+      "default": "Connected. Nothing is shown yet: open the integration and choose Configure, and we propose what may be seen."
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "What may be seen",
-        "description": "Only what you pick here leaves Home Assistant: its name, state and room. Everything else stays, its name too. At most {max}.\n\nLocks, alarms, garage doors, cameras and people can not be picked.",
+        "description": "Nothing is shown yet. We can look at your rooms, lights, sun, battery and grid here, in Home Assistant, and fill in the list for you. You see it before anything leaves.",
+        "menu_options": {
+          "propose": "Propose for me",
+          "choose": "I will choose"
+        },
+        "menu_option_descriptions": {
+          "propose": "The list comes filled in; you look at it and confirm",
+          "choose": "An empty list, which you fill in"
+        }
+      },
+      "propose": {
+        "title": "Is this right?",
+        "description": "**{count} things, {rooms} rooms.** Take out or add what you like. Nothing has left Home Assistant yet: only after you submit, {server} will see the name, the state and the room of these, and of nothing else.\n\nTemperature and humidity: {temperatures}\nLights: {lights}\nDoors and windows: {contacts}\nHeating and cooling: {heating}\nSun: {sun}\nBattery: {battery}\nGrid: {grid}\nThe home takes: {load}\nWater: {water}\n\nFits too, but left out to keep the list short: {left}. Motion and presence are never proposed, because they say when nobody is home.",
+        "data": {
+          "entities": "Shown on your page"
+        }
+      },
+      "choose": {
+        "title": "What may be seen",
+        "description": "Only what you pick here leaves Home Assistant: its name, state and room. {server} sees it. Everything else stays, its name too. At most {max}.\n\nLocks, alarms, garage doors, cameras and people can not be picked.",
+        "data": {
+          "entities": "Shown on your page",
+          "add": "Add what is proposed"
+        },
+        "data_description": {
+          "add": "New things that fit: {new}. They are put in the list, and you look at it before it is kept. What you took out before stays out."
+        }
+      },
+      "more": {
+        "title": "Your list, with what is new",
+        "description": "**Added: {count}.** What you had is still here. Take out what you do not want. Nothing is kept until you submit; then {server} sees these too.\n\nTemperature and humidity: {temperatures}\nLights: {lights}\nDoors and windows: {contacts}\nHeating and cooling: {heating}\nSun: {sun}\nBattery: {battery}\nGrid: {grid}\nThe home takes: {load}\nWater: {water}\n\nFits too, but left out to keep the list short: {left}.",
         "data": {
           "entities": "Shown on your page"
         }
@@ -65,7 +95,8 @@
     },
     "error": {
       "left_out": "These can not be shown: {entities}",
-      "too_many": "Pick {max} at most."
+      "too_many": "Pick {max} at most.",
+      "nothing_found": "We found nothing that surely belongs here. Pick it yourself below."
     }
   }
 }

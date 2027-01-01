@@ -58,23 +58,41 @@ Or open it with one link:
    **Add integration** and look for **Lambforge Home**
 3. Type the code. Leave the server address as it is, unless you have a server of
    your own
+4. Select **Propose for me**, look at the list, and submit. Your page draws the
+   house: look at it there and save it
 
 Type only a code that you made yourself: whoever made it will see what you choose
 to show.
 
 ## Choose what is seen
 
-Open **Lambforge Home** in **Settings** > **Devices & services**, select
-**Configure** and pick up to 300 entities. You can change it at any time.
+Right after the code you are asked what may be seen:
+
+- **Propose for me** fills in a list of up to 60 entities: the sun, grid, battery
+  and water of your Energy settings with their power now, what the home takes,
+  one temperature and one humidity for each room, heating and cooling, lights,
+  doors and windows. The list is made inside Home Assistant. Take out or add what
+  you like: nothing leaves before you submit
+- **I will choose** opens an empty list
+
+It never proposes motion and presence, because they say when nobody is home, nor
+anything of a phone. You can still pick those by hand, up to 300 entities in all.
+
+To change it, open **Lambforge Home** in **Settings** > **Devices & services** and
+select **Configure**. **Add what is proposed** appears there when something new
+fits; what you took out before stays out.
+
+What is unavailable at that moment is not proposed, for example an inverter that
+sleeps at night.
 
 Locks, alarms, garage doors and gates, cameras and people can not be picked.
 
 ## Arrange the house
 
-The page draws your home as a house. Choose **Arrange the house** there to say
-what is the sun, the battery, the grid, the load and the water, and to put the
-rooms on their floors. It proposes an arrangement to start from and says why;
-nothing is kept until you save it.
+The page draws your home as a house, arranged for you, and marks what it knows
+only by its name. Choose **Look and save** there to check what is the sun, the
+battery, the grid, the load and the water, and on which floor the rooms are.
+Nothing is kept until you save it.
 
 What you save is kept in Home Assistant, in this integration, and not on the
 server. It is only about how the page looks: it can name only what you have
@@ -138,12 +156,12 @@ It makes no entities, devices or automations.
 
 ## When something is wrong
 
-| You see                          | It means                                                |
-| -------------------------------- | ------------------------------------------------------- |
-| "The server did not answer"      | check the address, and that Home Assistant has internet |
-| "This address is not encrypted"  | `http://` to an address outside your home network       |
-| Connected, but the page is empty | nothing is chosen yet: **Configure**                    |
-| The page asks for an update      | arranging the house needs version 0.2.0 or newer        |
+| You see                          | It means                                                 |
+| -------------------------------- | -------------------------------------------------------- |
+| "The server did not answer"      | check the address, and that Home Assistant has internet  |
+| "This address is not encrypted"  | `http://` to an address outside your home network        |
+| Connected, but the page is empty | nothing is chosen yet: **Configure**, **Propose for me** |
+| The page asks for an update      | arranging the house needs version 0.2.0 or newer         |
 
 For more, add this to `configuration.yaml` and restart. It logs no codes, tokens,
 names or values:
