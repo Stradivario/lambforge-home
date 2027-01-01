@@ -8,10 +8,13 @@ where anybody can make an account. No VPN and no open port: your home calls out,
 nobody calls in.
 
 - **You choose what is seen.** Nothing at the start. What you do not choose never
-  leaves Home Assistant, its name neither
+  leaves Home Assistant, its name neither. The one exception is **Arrange with AI**:
+  it sends names once, only when you press its button, and says first which
 - **Only looking.** No message of the server can do anything in your home
 - **We do not store your home.** What you chose passes through the server to your
-  page and is not kept
+  page, and to the people you invite to it, and is not kept
+- **It can tell you by itself**, when you ask it to: everybody left and a light is
+  on, it rains through an open window, the power went. Decided in your home
 
 This is an unofficial integration. It is not made, reviewed or supported by the
 Home Assistant project.
@@ -96,10 +99,17 @@ to show, and can let others look at it.
 Right after the code you are asked what may be seen:
 
 - **Propose for me** fills in a list of up to 60 entities: the sun, grid, battery
-  and water of your Energy settings with their power now, what the home takes,
-  one temperature and one humidity for each room, heating and cooling, lights,
-  doors and windows. The list is made inside Home Assistant. Take out or add what
-  you like: nothing leaves before you submit
+  and water of your Energy settings with their power now, what the home takes, one
+  temperature and one humidity for each room, heating and cooling, lights and the
+  switches that are clearly a lamp, doors and windows, the pump of a well, a water
+  tank, the lamp, fans and pump of a grow box, a washing machine and a 3D printer.
+  Switches are only shown: nothing can be switched from the page. The list is made
+  inside Home Assistant. Take out or add what you like: nothing leaves before you
+  submit
+- **Arrange with AI** is there when your server has it. An AI model proposes what each
+  thing is and where it belongs, also when its name does not say: a "Pump Relay
+  Switch" can be the pump of your well. First a page says what would be sent; nothing
+  is before you press its button. See [Arrange with AI](#arrange-with-ai)
 - **I will choose** opens an empty list
 
 It never proposes motion and presence, because they say when nobody is home, nor
@@ -110,38 +120,109 @@ select **Configure**. **Add what is proposed** appears there when something new
 fits; what you took out before stays out.
 
 What is unavailable at that moment is not proposed, for example an inverter that
-sleeps at night.
+sleeps at night. When it is something of your Energy settings, the form says how
+many do not answer yet: after a restart of Home Assistant wait a minute and open it
+again.
 
 Locks, alarms, garage doors and gates, cameras and people can not be picked.
+
+## Arrange with AI
+
+This is the one time that the names of things you did not choose leave Home
+Assistant: once, when you press **Send and arrange**.
+
+- **Sent:** of up to 300 things that could be on your page the name, the name of the
+  device, its kind and unit, its room, and what your Energy settings say it is; and
+  the names of your rooms and floors
+- **Not sent:** what anything says or measures, or whether it is on; ids of Home
+  Assistant; locks, alarms, garage doors and gates, cameras, motion and presence,
+  people, phones and where they are. Something of that sort which Home Assistant does
+  not mark is left out when its name says so; look at your names if that matters to
+  you
+
+The names go through your server to an AI model. The server keeps neither the question
+nor the answer, only that this home asked today, until midnight. The AI service
+behind home.lambforge.com keeps both for up to a day and then deletes them. Whoever
+runs another server can say what theirs does.
+
+Then you see the list, filled in, with the names it proposes. It can be wrong: nothing
+of it is used before you submit it. What Home Assistant says for sure, such as your
+Energy settings, stands above it. What you submitted, which kind a thing is, its
+readable name and its room, is kept in Home Assistant beside your choice and sent with
+the things you chose; the page marks it with **Check it**. A name or a room that you
+give in Home Assistant later wins.
+
+Without an answer within two minutes you get the list that **Propose for me** makes,
+and it says so. A home can ask only a few times a day.
 
 ## Arrange the house
 
 The page draws your home as a house, arranged for you, and marks what it knows
 only by its name. Choose **Look and save** there to check what is the sun, the
-battery, the grid, the load and the water, and on which floor the rooms are.
+battery, the grid, the load and the water, which switch is a pump or a lamp, and on
+which floor the rooms are.
 Nothing is kept until you save it.
 
 What you save is kept in Home Assistant, in this integration, and not on the
 server. It is only about how the page looks: it can name only what you have
 chosen, does nothing in your home and shows nothing more of it.
 
+## Tell me when...
+
+Open **Configure**, then **Tell me when...**. Each of these is off until you turn
+it on, and comes as a notification to your phone:
+
+| It tells you that                                       | When                                                                   |
+| ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| everybody left and a light is on                        | five minutes after the last one left, once per leaving                 |
+| it rains, or may within the hour, and something is open | once per rain, when a window or a door has been open for three minutes |
+| the power went, and that it is back                     | after half a minute without it, and after a minute with it             |
+| the battery is getting low, or the water                | once, when it has been under your limit for five minutes               |
+
+The form fills in where to look: who lives here, the weather, the volts of the
+grid, the battery and the tank. You set **quiet hours**; what still holds after
+them is told then. The same kind is told at most once in half an hour, and no more
+than twelve messages a day.
+
+Then open your page, **Settings** of the home, **Your home tells you**, and turn
+the notifications on for each phone or computer. There you can also ask to hear
+when the home itself has been quiet for half an hour: only the server can notice
+that.
+
+All of it is decided inside Home Assistant. Who is home, the weather and whether
+there is power are read there for the rule, and do not have to be on your page.
+What leaves is one short message: its kind, the names of the things it is about,
+which you chose to show, and a number. **But "everybody left" says by itself that
+nobody is home.** The server reads a message while it passes it on, and your phone
+shows it on its locked screen. The company that delivers notifications to your
+phone gets it sealed: it sees that something came and when, not what.
+
+Of the water it knows a tank that is shown in per cent. For the power, pick
+something that goes on speaking without it: a smart plug goes silent, too.
+
 ## What leaves your home
 
-| Sent                        | What                                                                                                                                                           | When                                     |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Each entity you chose       | its id, name, state, unit, device class, room, time of the last change, and whether the Energy settings name it as the sun, the grid, the battery or the water | when your page opens, and then changes   |
-| Their rooms and floors      | id, name, level, and which chosen sensor is the temperature of the room                                                                                        | when your page opens                     |
-| How you arranged the page   | what you saved there, only for what is chosen now                                                                                                              | when your page opens, and after you save |
-| A sign that it is connected | no word about the home                                                                                                                                         | every 30 seconds                         |
+| Sent                           | What                                                                                                                                                                                                                        | When                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Names, for **Arrange with AI** | see [above](#arrange-with-ai)                                                                                                                                                                                               | once, when you press its button          |
+| Each entity you chose          | its id, name, state, unit, device class, room, time of the last change, and whether the Energy settings name it as the sun, the grid, the battery or the water; what you submitted of the answer of the AI, if you asked it | when your page opens, and then changes   |
+| Their rooms and floors         | id, name, level, and which chosen sensor is the temperature of the room                                                                                                                                                     | when your page opens                     |
+| How you arranged the page      | what you saved there, only for what is chosen now                                                                                                                                                                           | when your page opens, and after you save |
+| What it tells by itself        | the kind, such as "a light was left on"; the names and the room of what it is about, only of what you chose; how full the battery or the tank is                                                                            | when it happens, if you turned it on     |
+| A sign that it is connected    | no word about the home                                                                                                                                                                                                      | every 30 seconds                         |
 
-Never sent: anything about an entity you did not choose, its name included; rooms
-and floors with nothing chosen in them; your location; your Home Assistant
+Never sent: anything about an entity you did not choose, its name included, nor rooms
+and floors with nothing chosen in them, except what **Arrange with AI** sends when you
+press its button; your location; your Home Assistant
 address, users, passwords or tokens. As with every connection, the server sees the
 internet address it comes from.
 
 The server keeps your account, the name you gave the home, when it was last
-connected, and a hash of the token of this home. What you chose is not encrypted
-from the server itself: it reads it to pass it on, and forgets it.
+connected, and a hash of the token of this home. If you turn notifications on, it
+also keeps the address at which each of your devices receives them, with its
+language, whether you want to hear when the home is quiet, and how many messages
+it passed on today. It keeps no message. What you chose is not encrypted from the
+server itself: it reads it to pass it on, and forgets it.
 
 You can let another person look at your home, with a link that you send. Of them the
 server keeps the account, its name at that moment and since when; of a link nobody
@@ -154,7 +235,8 @@ The server can ask this integration for four things, and the whole list is in
 [`connection.py`](custom_components/lambforge_home/connection.py): what you chose
 as it is now, its changes while somebody looks, to keep how the page looks, and to
 stop because you disconnected it. Anything else is refused. None of them calls an
-action of Home Assistant.
+action of Home Assistant. What the home tells by itself goes the other way, and
+nothing comes back but "received".
 
 ## Another server, or another account
 
@@ -164,8 +246,9 @@ an address in case that changes. It has to begin with
 
 To move a connected home, open the three dots menu of its entry in
 **Settings** > **Devices & services** > **Lambforge Home** and select
-**Reconfigure**. Type a new code and the address. What you chose and how the page
-looks stay, **so from then on the new address sees them**. If the new server does
+**Reconfigure**. Type a new code and the address. What you chose, what is told and
+how the page looks stay, **so from then on the new address sees them**. Turn the
+notifications on again on the new page. If the new server does
 not accept the code, the connection stays as it was. The page it was on before
 still lists the home, without a connection: disconnect it there.
 
@@ -181,7 +264,7 @@ To remove it:
 1. On your page, in the settings of the home, choose **Disconnect this home**
 2. In **Settings** > **Devices & services** > **Lambforge Home** open the three
    dots menu of its entry and select **Delete**. This deletes the token, your
-   choice and how the page looked
+   choice, what is told and how the page looked
 3. In Marketplace open it and select **Uninstall** in its menu, or delete the
    folder you copied, and restart Home Assistant
 
@@ -194,7 +277,8 @@ It makes no entities, devices or automations.
 | "The server did not answer"      | check the address, and that Home Assistant has internet  |
 | "This address is not encrypted"  | `http://` to an address outside your home network        |
 | Connected, but the page is empty | nothing is chosen yet: **Configure**, **Propose for me** |
-| The page asks for an update      | arranging the house needs version 0.2.0 or newer         |
+| The page asks for an update      | arranging needs version 0.2.0 or newer, telling 0.4.0    |
+| No notification comes            | on your page, in settings: **Send me one to try**        |
 
 For more, add this to `configuration.yaml` and restart. It logs no codes, tokens,
 names or values:

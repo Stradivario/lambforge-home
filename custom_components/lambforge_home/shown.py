@@ -2,12 +2,14 @@
 
 Everything that is ever sent is made here, from the entities that the person
 chose. What is not chosen is not looked at, so neither its state nor its name
-can leave.
+can leave. The one other way out is `ask.py`: once, and only when the person
+presses the button that says so.
 """
 
 from collections.abc import Iterable
 import logging
-from typing import Any
+import math
+from typing import Any, Final
 
 from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant, State, split_entity_id, valid_entity_id
@@ -32,10 +34,53 @@ _ROLES = {
     "water": {"stat_rate": "WATER", "stat_energy_from": "WATER"},
 }
 
+# What these measure, are set to and do is in their attributes, and their state
+# says only "auto". Ours -> theirs, the first that is there.
+_CLIMATE: Final = {
+    "climate": {
+        "temperature": ("current_temperature",),
+        "humidity": ("current_humidity",),
+        "target": ("temperature", "target_temp_low"),
+        "targetHigh": ("target_temp_high",),
+        "doing": ("hvac_action",),
+    },
+    "water_heater": {
+        "temperature": ("current_temperature",),
+        "target": ("temperature", "target_temp_low"),
+        "targetHigh": ("target_temp_high",),
+    },
+    "humidifier": {
+        "humidity": ("current_humidity",),
+        "target": ("humidity",),
+        "doing": ("action",),
+    },
+}
+
 
 def _cut(value: Any) -> str | None:
     """Return a text the server takes, or nothing."""
     return None if value is None else str(value)[:MAX_TEXT]
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _climate(state: State) -> dict[str, Any] | None:
+    """Return what a thermostat and the like say besides their state."""
+    of_kind = _CLIMATE.get(state.domain)
+    if of_kind is None:
+        return None
+    said: dict[str, Any] = {}
+    for ours, theirs in of_kind.items():
+        value = next(
+            (one for key in theirs if (one := state.attributes.get(key)) is not None),
+            None,
+        )
+        said[ours] = _cut(value) if ours == "doing" else _number(value)
+    return said if any(value is not None for value in said.values()) else None
 
 
 def may_be_shown(hass: HomeAssistant, entity_id: str) -> bool:
@@ -67,6 +112,7 @@ def looks_same(old: State | None, new: State | None) -> bool:
             old.attributes.get(key) == new.attributes.get(key)
             for key in (ATTR_UNIT_OF_MEASUREMENT, ATTR_DEVICE_CLASS)
         )
+        and _climate(old) == _climate(new)
     )
 
 
@@ -97,9 +143,18 @@ async def energy_sources(hass: HomeAssistant) -> list[dict[str, Any]]:
 class Shown:
     """The chosen entities, and what of them is sent."""
 
-    def __init__(self, hass: HomeAssistant, chosen: Iterable[str]) -> None:
-        """Keep the choice; it changes only with a reload of the entry."""
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        chosen: Iterable[str],
+        hints: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        """Keep the choice; it changes only with a reload of the entry.
+
+        `hints`: what "Arrange with AI" said of it, and the person submitted.
+        """
         self._hass = hass
+        self._hints = hints or {}
         self.ids: tuple[str, ...] = tuple(dict.fromkeys(chosen))[:MAX_ENTITIES]
         self._roles: dict[str, str] = {}
 
@@ -115,9 +170,34 @@ class Shown:
             if (entity_id := source.get(field)) in self.ids
         }
 
-    def snapshot(self) -> dict[str, list[dict[str, Any]]]:
-        """Everything chosen, with the rooms and floors it is in."""
-        entities, _ = self.changes(self.ids)
+    def _area(self, entity_id: str) -> str | None:
+        """Return its room here, else the submitted one while there is such a room."""
+        if own := area_of(self._hass, entity_id):
+            return own
+        hinted = self._hints.get(entity_id, {}).get("area")
+        known = hinted and ar.async_get(self._hass).async_get_area(hinted)
+        return hinted if known else None
+
+    def _hint(self, state: State) -> dict[str, Any] | None:
+        """Return what it was said to be; not its name when it was renamed since."""
+        hint = self._hints.get(state.entity_id, {})
+        name = hint.get("name") if hint.get("of") == state.name else None
+        if not (name or hint.get("kind")):
+            return None
+        return {
+            "kind": hint.get("kind"),
+            "name": name,
+            "turned": hint.get("turned") is True,
+        }
+
+    def snapshot(
+        self, *, climate: bool = True, hints: bool = True
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Everything chosen, with the rooms and floors it is in.
+
+        `climate`, `hints`: the server knows what that is (protocols 4 and 5).
+        """
+        entities, _ = self.changes(self.ids, climate=climate, hints=hints)
         used = {entity["areaId"] for entity in entities}
         areas = [
             area for area in ar.async_get(self._hass).async_list_areas()
@@ -155,9 +235,11 @@ class Shown:
         Also of what is not there for a moment: it is still chosen.
         """
         entities = {one for one in self.ids if may_be_shown(self._hass, one)}
-        return entities, {area_of(self._hass, one) or "" for one in entities}
+        return entities, {self._area(one) or "" for one in entities}
 
-    def changes(self, ids: Iterable[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    def changes(
+        self, ids: Iterable[str], *, climate: bool = True, hints: bool = True
+    ) -> tuple[list[dict[str, Any]], list[str]]:
         """Return these as they are now, and which of them are not there."""
         entities: list[dict[str, Any]] = []
         gone: list[str] = []
@@ -169,17 +251,23 @@ class Shown:
             if state is None or not may_be_shown(self._hass, entity_id):
                 gone.append(entity_id)
             else:
-                entities.append(self._entity(state))
+                entities.append(self._entity(state, climate, hints))
         return entities, gone
 
-    def _entity(self, state: State) -> dict[str, Any]:
-        return {
+    def _entity(self, state: State, climate: bool, hints: bool) -> dict[str, Any]:
+        entity = {
             "id": state.entity_id,
             "name": _cut(state.name),
-            "areaId": area_of(self._hass, state.entity_id),
+            "areaId": self._area(state.entity_id),
             "state": _cut(state.state),
             "unit": _cut(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)),
             "deviceClass": _cut(state.attributes.get(ATTR_DEVICE_CLASS)),
             "role": self._roles.get(state.entity_id),
             "changedAt": state.last_changed.isoformat(),
         }
+        if climate and (said := _climate(state)):
+            unit = self._hass.config.units.temperature_unit
+            entity["climate"] = {**said, "unit": unit}
+        if hints and (hint := self._hint(state)):
+            entity["hint"] = hint
+        return entity

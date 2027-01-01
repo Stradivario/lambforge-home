@@ -39,6 +39,7 @@ SETUP = {
             "shows": [],
         },
     ],
+    "known": ["sensor.kitchen_temperature", "light.hall"],
 }
 
 
@@ -129,7 +130,13 @@ async def test_removed_with_the_integration(
 
 @pytest.mark.parametrize(
     "path",
-    ["parts.0.id", "rooms.0.temperatureId", "rooms.0.shows.0", "rooms.0.id"],
+    [
+        "parts.0.id",
+        "rooms.0.temperatureId",
+        "rooms.0.shows.0",
+        "rooms.0.id",
+        "known.0",
+    ],
 )
 async def test_only_what_was_chosen(
     hass: HomeAssistant,
@@ -149,6 +156,8 @@ async def test_only_what_was_chosen(
     for value in (there, nowhere):
         if path == "rooms.0.shows.0":
             changed["rooms"][0]["shows"] = [value]
+        elif path == "known.0":
+            changed["known"] = [value]
         else:
             changed = _with(path, value)
         assert await talk.save(changed) == "NOT_CHOSEN"
@@ -174,7 +183,11 @@ async def test_not_chosen_any_more(
     await hass.config_entries.async_setup(entry.entry_id)
     await server.until("homeRequests", 2)
     setup = (await talk.look())["setup"]
-    assert setup == {"parts": [], "rooms": [SETUP["rooms"][1]]}
+    assert setup == {
+        "parts": [],
+        "rooms": [SETUP["rooms"][1]],
+        "known": ["light.hall"],
+    }
 
 
 @pytest.mark.parametrize(
@@ -198,6 +211,10 @@ async def test_not_chosen_any_more(
         ("rooms.0.hidden", None),
         ("rooms", [SETUP["rooms"][0]] * 2),
         ("rooms", None),
+        ("known", ["light.hall"] * 2),
+        ("known", ["light.turn on"]),
+        ("known", "light.hall"),
+        ("known", [f"sensor.s{n}" for n in range(301)]),
     ],
 )
 async def test_closed(
@@ -247,6 +264,30 @@ async def test_a_server_of_before(
     assert "setup" not in answer
     assert len(answer["entities"]) == 2
     assert server.connections == 1
+
+
+async def test_a_server_before_the_objects_of_a_house(
+    hass: HomeAssistant,
+    server: FakeServer,
+    entry: MockConfigEntry,
+    talk: _Talk,
+    hass_storage: dict[str, Any],
+) -> None:
+    """It is not told what it does not know, and what it keeps is whole."""
+    await _connect(hass, server, entry)
+    lamp = {**SETUP["parts"][0], "kind": "LAMP", "id": "light.hall"}
+    everything = {**SETUP, "parts": [*SETUP["parts"], lamp]}
+    assert await talk.save(everything) is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    server.protocol = 3
+    await hass.config_entries.async_setup(entry.entry_id)
+    await server.until("homeRequests", 2)
+    before = {"parts": SETUP["parts"], "rooms": SETUP["rooms"]}
+    assert (await talk.look())["setup"] == before
+    # an older page saves what it knows; what was known then is not known now
+    assert await talk.save(before) is None
+    (key,) = [key for key in hass_storage if key.startswith(DOMAIN)]
+    assert hass_storage[key]["data"] == {**before, "known": None}
 
 
 async def test_rooms_of_things_that_are_away(

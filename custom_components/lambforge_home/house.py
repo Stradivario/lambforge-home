@@ -18,6 +18,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import (
     DOMAIN,
+    MAX_ENTITIES,
     MAX_PARTS,
     MAX_ROOM_NAME,
     MAX_ROOM_VALUES,
@@ -26,7 +27,7 @@ from .const import (
     MAX_TEXT,
 )
 
-type Setup = dict[str, list[dict[str, Any]]]
+type Setup = dict[str, Any]
 
 _VERSION: Final = 1
 _KINDS: Final = (
@@ -37,6 +38,17 @@ _KINDS: Final = (
     "LOAD",
     "WATER",
     "HEAT",
+)
+# Since protocol 4.
+_OBJECTS: Final = (
+    "WELL",
+    "PUMP",
+    "GROW_LAMP",
+    "GROW_FAN",
+    "GROW_PUMP",
+    "WASHER",
+    "PRINTER",
+    "LAMP",
 )
 _ROOM: Final = re.compile(r"[\w-]*", re.ASCII)
 
@@ -78,7 +90,7 @@ _SCHEMA: Final = probatio.Schema(
         probatio.Required("parts"): probatio.All(
             [
                 {
-                    probatio.Required("kind"): probatio.In(_KINDS),
+                    probatio.Required("kind"): probatio.In((*_KINDS, *_OBJECTS)),
                     probatio.Required("id"): _entity,
                     probatio.Required("turned"): bool,
                     probatio.Required("full"): _between(1, 1_000_000),
@@ -103,6 +115,11 @@ _SCHEMA: Final = probatio.Schema(
             ],
             probatio.Length(max=MAX_ROOMS),
         ),
+        # what was shown when it was arranged; nothing = an older page or server
+        # did not say
+        probatio.Optional("known", default=None): probatio.Any(
+            None, probatio.All([_entity], probatio.Length(max=MAX_ENTITIES))
+        ),
     }
 )
 
@@ -112,8 +129,11 @@ def _checked(value: Any) -> Setup | None:
         setup: Setup = _SCHEMA(value)
     except probatio.Invalid:
         return None
-    for things in setup.values():
-        ids = [thing["id"] for thing in things]
+    for ids in (
+        [part["id"] for part in setup["parts"]],
+        [room["id"] for room in setup["rooms"]],
+        setup["known"] or [],
+    ):
         if len(ids) != len(set(ids)):
             return None
     return setup
@@ -125,6 +145,14 @@ def _entities_of(setup: Setup) -> set[str]:
         for room in setup["rooms"]
         for one in (*room["shows"], room["temperatureId"])
         if one is not None
+    } | set(setup["known"] or [])
+
+
+def as_before(setup: Setup) -> Setup:
+    """Return it for a server that knows nothing of protocol 4."""
+    return {
+        "parts": [part for part in setup["parts"] if part["kind"] in _KINDS],
+        "rooms": setup["rooms"],
     }
 
 
@@ -167,6 +195,9 @@ class HouseSetup:
                 for room in self._setup["rooms"]
                 if room["id"] in rooms
             ],
+            "known": None
+            if self._setup["known"] is None
+            else [one for one in self._setup["known"] if one in entities],
         }
 
     async def keep(

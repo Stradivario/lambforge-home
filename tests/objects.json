@@ -1,0 +1,131 @@
+[
+  {
+    "about": "a controller of a well pump, and a tank",
+    "room": "Basement",
+    "things": [
+      ["Liquid level", "sensor", "64", "%", null, "WATER"],
+      ["Tank volume", "sensor", "3200", "L", null, "WATER"],
+      ["Pump Relay Switch", "switch", "on", null, null, "WELL"],
+      ["Pump Status", "sensor", "running", null, "enum", "WELL"],
+      ["Pressostat Low Pressure", "binary_sensor", "off", null, "problem", null],
+      ["Last Run Duration", "sensor", "12", "min", "duration", null],
+      ["Pressure pump flow", "sensor", "0", "L/min", null, "WATER"],
+      ["Pressure pump", "switch", "on", null, null, "PUMP"],
+      ["Heat pump", "switch", "on", null, null, null],
+      ["Circulation pump", "switch", "on", null, null, null]
+    ]
+  },
+  {
+    "about": "a well and a tank in Bulgarian",
+    "room": "Мазе",
+    "things": [
+      ["Резервоар литри", "sensor", "3200", "L", null, "WATER"],
+      ["Ниво на водата", "sensor", "64", "%", null, "WATER"],
+      ["Реле на помпата", "switch", "on", null, null, "WELL"],
+      ["Сондаж състояние", "sensor", "running", null, null, "WELL"],
+      ["Помпа ниско налягане", "binary_sensor", "off", null, null, null],
+      ["Хидрофор помпа", "switch", "off", null, null, "PUMP"],
+      ["Термопомпа", "switch", "on", null, null, null],
+      ["Циркулационна помпа", "switch", "on", null, null, null]
+    ]
+  },
+  {
+    "about": "a pump where there is no tank",
+    "room": "Utility room",
+    "things": [
+      ["Pump Relay Switch", "switch", "on", null, null, "PUMP"],
+      ["Borehole pump", "switch", "on", null, null, "WELL"],
+      ["Well flow", "sensor", "22", "L/min", "volume_flow_rate", "WELL"]
+    ]
+  },
+  {
+    "about": "a grow box whose lamp says what it is",
+    "room": "Floor 0",
+    "things": [
+      ["HPS Lamp Switch", "switch", "on", null, null, "GROW_LAMP"],
+      ["Box Fan Switch", "switch", "on", null, null, "GROW_FAN"],
+      ["Internal Fan Switch", "switch", "off", null, null, "GROW_FAN"],
+      ["Water Pump", "switch", "off", null, null, "GROW_PUMP"],
+      ["Box Heating Unit", "switch", "off", null, null, null],
+      ["Box Humidity", "sensor", "55", "%", "humidity", null]
+    ]
+  },
+  {
+    "about": "a greenhouse in Bulgarian, by the name of the room",
+    "room": "Парник",
+    "things": [
+      ["Лампа за цъфтеж", "switch", "on", null, null, "GROW_LAMP"],
+      ["Вентилатор", "switch", "on", null, null, "GROW_FAN"],
+      ["Поливане", "switch", "off", null, null, "GROW_PUMP"]
+    ]
+  },
+  {
+    "about": "the same words in a room where nothing grows",
+    "room": "Bedroom",
+    "things": [
+      ["Fan Switch", "switch", "on", null, null, null],
+      ["Bedside lamp", "switch", "on", null, null, "LAMP"],
+      ["Status light", "switch", "on", null, null, null]
+    ]
+  },
+  {
+    "about": "a washing machine, and what is not one",
+    "room": "Laundry",
+    "things": [
+      ["Wash cycle status", "sensor", "rinse", null, "enum", "WASHER"],
+      ["Washing machine remaining time", "sensor", "24", "min", "duration", "WASHER"],
+      ["Washing machine", "switch", "on", null, "outlet", null],
+      ["Washing machine power", "sensor", "400", "W", "power", null],
+      ["Dish washer status", "sensor", "running", null, null, null],
+      ["Dishwasher remaining time", "sensor", "24", "min", "duration", null]
+    ]
+  },
+  {
+    "about": "a washing machine and a printer in Bulgarian",
+    "room": "Студио",
+    "things": [
+      ["Пералня състояние", "sensor", "running", null, null, "WASHER"],
+      ["Пералня оставащо време", "sensor", "24", "min", null, "WASHER"],
+      ["Принтер прогрес", "sensor", "40", "%", null, "PRINTER"],
+      ["Принтер статус", "sensor", "printing", null, null, "PRINTER"],
+      ["Принтер мастило", "sensor", "40", "%", null, null]
+    ]
+  },
+  {
+    "about": "a printer",
+    "room": "Studio",
+    "things": [
+      ["Printer print progress", "sensor", "40", "%", null, "PRINTER"],
+      ["Printer print status", "sensor", "printing", null, "enum", "PRINTER"],
+      ["Printer nozzle temperature", "sensor", "210", "°C", "temperature", null],
+      ["Printer", "switch", "on", null, "outlet", null]
+    ]
+  },
+  {
+    "about": "switches that are a lamp, and one on the wall called as its room",
+    "room": "Коридор с гардероб",
+    "things": [
+      ["Остров Осветление", "switch", "on", null, null, "LAMP"],
+      ["Коридор Гардероб", "switch", "on", null, null, "LAMP"],
+      ["Коридор", "switch", "on", null, "outlet", null],
+      ["Подово отопление навън", "switch", "on", null, null, "HEAT"],
+      ["Контакт", "switch", "on", null, null, null]
+    ]
+  },
+  {
+    "about": "the floor outside is warm",
+    "room": "Yard",
+    "things": [
+      ["Outdoor floor heating", "switch", "on", null, null, "HEAT"],
+      ["Child lock", "switch", "on", null, null, null]
+    ]
+  },
+  {
+    "about": "what is in a tank is not always water",
+    "room": "Boiler room",
+    "things": [
+      ["Fuel tank level", "sensor", "40", "%", null, null],
+      ["Бойлер", "switch", "on", null, null, "HEAT"]
+    ]
+  }
+]

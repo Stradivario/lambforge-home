@@ -125,6 +125,78 @@ async def test_what_the_energy_settings_say(
     assert "covert" not in "\n".join(server.received)
 
 
+_THERMOSTAT = {
+    "friendly_name": "Floor heating",
+    "current_temperature": 22.5,
+    "temperature": 23,
+    "target_temp_low": None,
+    "current_humidity": float("nan"),
+    "hvac_action": "heating",
+    # nothing else of it is told
+    "preset_mode": "covert",
+}
+
+
+async def test_what_a_thermostat_measures(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry
+) -> None:
+    """Its state says only how it works; the rest is told too, and its changes."""
+    hass.states.async_set("climate.floor", "auto", _THERMOSTAT)
+    hass.states.async_set(
+        "humidifier.air",
+        "on",
+        {"current_humidity": 41, "humidity": 50, "action": "drying"},
+    )
+    hass.states.async_set("water_heater.tank", "eco", {})
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            CONF_ENTITIES: ["climate.floor", "humidifier.air", "water_heater.tank"]
+        },
+    )
+    await _connect(hass, server, entry)
+    await server.ask("SNAPSHOT", "q1")
+    answer = await server.until("homeAnswer")
+    floor, air, tank = answer["entities"]
+    assert floor["state"] == "auto"
+    assert floor["climate"] == {
+        "temperature": 22.5,
+        "humidity": None,
+        "target": 23,
+        "targetHigh": None,
+        "doing": "heating",
+        "unit": "°C",
+    }
+    assert air["climate"] == {
+        "humidity": 41,
+        "target": 50,
+        "doing": "drying",
+        "unit": "°C",
+    }
+    assert "climate" not in tank
+
+    await server.ask("WATCH")
+    await server.until("homeChanged")
+    hass.states.async_set("climate.floor", "auto", {**_THERMOSTAT, "preset_mode": "x"})
+    hass.states.async_set("climate.floor", "auto", {**_THERMOSTAT, "temperature": 24})
+    changed = await server.until("homeChanged", 2)
+    assert [one["climate"]["target"] for one in changed["entities"]] == [24]
+    assert "covert" not in "\n".join(server.received)
+
+    # one of before is told what it knows
+    server.protocol = 3
+    await server.drop()
+    await server.until("homeRequests", 2)
+    await server.ask("SNAPSHOT", "q2")
+    answer = await server.until("homeAnswer", 2)
+    assert [one["id"] for one in answer["entities"]] == [
+        "climate.floor",
+        "humidifier.air",
+        "water_heater.tank",
+    ]
+    assert not [one for one in answer["entities"] if "climate" in one]
+
+
 async def test_a_mistake_of_ours_is_not_the_end(
     hass: HomeAssistant,
     server: FakeServer,

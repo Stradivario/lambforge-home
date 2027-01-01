@@ -1,6 +1,8 @@
 """The one connection to the server: outbound, and only for answers.
 
-The server can say four things (`_HANDLERS`), and none of them does anything
+What the home tells by itself goes through it too (tell.py), and the one question
+what its things are, when the person presses for it (ask.py). The server can say
+four things (`_HANDLERS`), and none of them does anything
 in the home. One hands us a note to keep: how the page of the house looks
 (house.py). There is no message that calls a service, and no code here that
 could.
@@ -22,15 +24,20 @@ from homeassistant.helpers.event import async_track_state_change_event
 from .address import Server
 from .const import (
     ANSWER_WITHIN,
+    ASK_PROTOCOL,
+    ASKED_WITHIN,
     BATCH,
     BEAT_EVERY,
+    OBJECTS_PROTOCOL,
     PROTOCOL,
+    READY_WITHIN,
     RETRY_MAX,
     RETRY_MIN,
     STEADY_AFTER,
+    TELL_PROTOCOL,
     WATCH_FOR,
 )
-from .house import HouseSetup
+from .house import HouseSetup, as_before
 from .shown import Shown, looks_same
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,6 +47,7 @@ _LOGGER = logging.getLogger(__name__)
 _REVOKED: Final = "HOME_REVOKED"
 _PROTOCOL: Final = "graphql-ws"
 _LARGEST: Final = 64 * 1024
+_DISCONNECTED: Final = {"data": {"homeTells": False}}
 _REQUESTS_ID: Final = "requests"
 
 _REQUESTS = "subscription { homeRequests { id type } }"
@@ -50,6 +58,8 @@ _REQUESTS_2 = """subscription { homeRequests { id type setup {
   parts { kind id turned full }
   rooms { id name level hidden temperatureId shows }
 } } }"""
+# Protocol 4: also what was known when the house was arranged.
+_REQUESTS_4 = _REQUESTS_2.replace("shows }", "shows }\n  known")
 _BEAT = "mutation { homeBeat }"
 _ANSWER = """mutation (
   $id: String!
@@ -73,6 +83,19 @@ _KEPT = """mutation ($id: String!, $problem: HouseSetupProblem) {
 }"""
 _CHANGED = """mutation ($entities: [HomeEntityInput!]!, $gone: [String!]!) {
   homeChanged(entities: $entities, gone: $gone)
+}"""
+
+
+_TELLS = """mutation (
+  $kind: HomeNewsKind!, $names: [String!]!, $number: Int, $room: String
+) { homeTells(kind: $kind, names: $names, number: $number, room: $room) }"""
+
+
+# Protocol 5. Without a question it only says whether it may be asked.
+_ASKS = """mutation ($question: ArrangeQuestionInput) {
+  homeAsks(question: $question) {
+    offered problem things { id kind name room turned }
+  }
 }"""
 
 
@@ -109,6 +132,13 @@ class Connection:
         self._has_changes = asyncio.Event()
         self._beat_heard = asyncio.Event()
         self._ids = count(1)
+        self._socket: ClientWebSocketResponse | None = None
+        # what was told and not answered yet: the id of the message -> is it over
+        self._told: dict[str, asyncio.Future[bool]] = {}
+        # what was asked and not answered yet: the id of the message -> the answer
+        self._asked: dict[str, asyncio.Future[Any]] = {}
+        self._offers_to_ask = False
+        self._is_ready = asyncio.Event()
         self.connected = False
 
     async def run(self) -> None:
@@ -143,6 +173,16 @@ class Connection:
             stop()
             self._went()
 
+    @property
+    def _is_new(self) -> bool:
+        """Does the server know the objects of a house and what is measured."""
+        return self._protocol >= OBJECTS_PROTOCOL
+
+    @property
+    def _knows_hints(self) -> bool:
+        """Does the server take what was submitted of an answer."""
+        return self._protocol >= ASK_PROTOCOL
+
     def _now(self) -> float:
         return self._hass.loop.time()
 
@@ -150,6 +190,14 @@ class Connection:
         if self.connected:
             _LOGGER.info("The connection to the server was lost")
         self.connected = False
+        self._socket = None
+        self._is_ready.clear()
+        for asked in self._asked.values():
+            if not asked.done():
+                asked.set_result(None)
+        for answer in self._told.values():
+            if not answer.done():
+                answer.set_result(False)
         self._watched_until = 0.0
         self._changed.clear()
         self._has_changes.clear()
@@ -162,7 +210,9 @@ class Connection:
         async with socket:
             async with asyncio.timeout(ANSWER_WITHIN):
                 await self._greet(socket)
+            self._socket = socket
             self.connected = True
+            self._is_ready.set()
             _LOGGER.info("Connected to the server")
             await self._first_of(
                 self._listen(socket), self._beat(socket), self._tell(socket)
@@ -197,9 +247,16 @@ class Connection:
                 case {"type": "connection_error", "payload": {"message": message}}:
                     raise Revoked if message == _REVOKED else Lost
         self._protocol = await self._learn_protocol(socket)
+        self._offers_to_ask = self._protocol >= ASK_PROTOCOL and (
+            await self._learn_offer(socket)
+        )
         await self._start(
             socket,
-            _REQUESTS if self._protocol < 2 else _REQUESTS_2,
+            _REQUESTS_4
+            if self._is_new
+            else _REQUESTS_2
+            if self._protocol > 1
+            else _REQUESTS,
             name=_REQUESTS_ID,
         )
 
@@ -216,6 +273,20 @@ class Connection:
                     return min(theirs, PROTOCOL)
                 case {"type": "data" | "error" | "complete", "id": "protocol"}:
                     return 1
+
+    async def _learn_offer(self, socket: ClientWebSocketResponse) -> bool:
+        """Can this server be asked what our things are? Says nothing of them."""
+        await self._start(socket, _ASKS, name="offer")
+        while True:
+            match await self._receive(socket):
+                case {
+                    "type": "data",
+                    "id": "offer",
+                    "payload": {"data": {"homeAsks": {"offered": bool(offered)}}},
+                }:
+                    return offered
+                case {"type": "data" | "error" | "complete", "id": "offer"}:
+                    return False
 
     async def _receive(self, socket: ClientWebSocketResponse) -> Any:
         """Return the next message; what can not be read ends the connection."""
@@ -262,12 +333,28 @@ class Connection:
                 case {"type": "data", "payload": {"data": {"homeBeat": True}}}:
                     self._beat_heard.set()
                 case {
+                    "type": "data" | "error",
+                    "id": str(name),
+                    "payload": payload,
+                } if name in self._asked:
+                    if not self._asked[name].done():
+                        self._asked[name].set_result(payload)
+                case {
+                    "type": "data" | "error",
+                    "id": str(name),
+                    "payload": payload,
+                } if name in self._told and payload != _DISCONNECTED:
+                    # refused is over, too: saying it again would not help
+                    if not self._told[name].done():
+                        self._told[name].set_result(True)
+                case {
                     "type": "data",
                     "payload": {
                         "data": {"homeBeat": False}
                         | {"homeAnswer": False}
                         | {"homeChanged": False}
                         | {"homeKept": False}
+                        | {"homeTells": False}
                     },
                 }:
                     raise Revoked
@@ -286,12 +373,17 @@ class Connection:
     ) -> None:
         self._changed.clear()
         await self._shown.learn()
-        answer = {"id": request["id"], **self._shown.snapshot()}
+        answer = {"id": request["id"], **self._snapshot()}
         if self._protocol < 2:
             await self._start(socket, _ANSWER, answer)
             return
         setup = self._setup.shown(*self._shown.may_be_named())
+        if setup is not None and not self._is_new:
+            setup = as_before(setup)
         await self._start(socket, _ANSWER_2, {**answer, "setup": setup})
+
+    def _snapshot(self) -> dict[str, Any]:
+        return self._shown.snapshot(climate=self._is_new, hints=self._knows_hints)
 
     async def _on_setup(
         self, socket: ClientWebSocketResponse, request: dict[str, Any]
@@ -337,6 +429,62 @@ class Connection:
 
     # --- what we say ---
 
+    @property
+    def can_tell(self) -> bool | None:
+        """Does the server take what a home tells; None = we do not know now."""
+        return self._protocol >= TELL_PROTOCOL if self.connected else None
+
+    async def tell(self, news: dict[str, Any]) -> bool:
+        """Tell the owner something. False: try again, it did not get there.
+
+        Only an answer counts: when the power goes, the router often goes first.
+        """
+        socket = self._socket
+        if socket is None or not self.can_tell:
+            return False
+        name = str(next(self._ids))
+        answer = self._told[name] = self._hass.loop.create_future()
+        try:
+            await self._start(socket, _TELLS, news, name=name)
+            async with asyncio.timeout(ANSWER_WITHIN):
+                return await answer
+        except (ClientError, TimeoutError, OSError):
+            return False
+        finally:
+            del self._told[name]
+
+    async def can_ask(self) -> bool:
+        """May it be asked what our things are; waits for a connection in the making."""
+        try:
+            async with asyncio.timeout(READY_WITHIN):
+                await self._is_ready.wait()
+        except TimeoutError:
+            return False
+        return self._offers_to_ask
+
+    async def ask(self, question: dict[str, Any]) -> dict[str, Any] | None:
+        """Ask it, once. None = there was no answer; it is never asked again by us.
+
+        Called from one place: after the person confirmed what is sent.
+        """
+        socket = self._socket
+        if socket is None or not self._offers_to_ask:
+            return None
+        name = str(next(self._ids))
+        asked = self._asked[name] = self._hass.loop.create_future()
+        try:
+            await self._start(socket, _ASKS, {"question": question}, name=name)
+            async with asyncio.timeout(ASKED_WITHIN):
+                payload = await asked
+        except (ClientError, TimeoutError, OSError):
+            return None
+        finally:
+            del self._asked[name]
+        match payload:
+            case {"data": {"homeAsks": dict(answer)}}:
+                return answer
+        return None
+
     async def _beat(self, socket: ClientWebSocketResponse) -> None:
         while True:
             self._beat_heard.clear()
@@ -366,5 +514,7 @@ class Connection:
             self._has_changes.clear()
             if not ids or self._now() >= self._watched_until:
                 continue
-            entities, gone = self._shown.changes(ids)
+            entities, gone = self._shown.changes(
+                ids, climate=self._is_new, hints=self._knows_hints
+            )
             await self._start(socket, _CHANGED, {"entities": entities, "gone": gone})

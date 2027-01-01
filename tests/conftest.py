@@ -43,7 +43,14 @@ class FakeServer:
     revoked: bool = False
     beats: bool | None = True
     # None: one of before, that does not know the question
-    protocol: int | None = 2
+    protocol: int | None = 5
+    # None: it takes what the home tells, and does not answer
+    tells: bool | str | None = True
+    # what it says when it is asked what things are; None: it can not be asked
+    answers: Any = None
+    # it waits for this before it answers
+    thought: asyncio.Event | None = None
+    questions: list[dict[str, Any]] = field(default_factory=list)
     pairing: Any = None
     token: str = TOKEN
     status: int = 200
@@ -71,7 +78,7 @@ class FakeServer:
             if data["type"] == "connection_init":
                 if self.revoked or data["payload"] != {
                     "homeToken": self.token,
-                    "protocol": 2,
+                    "protocol": 5,
                 }:
                     await socket.send_json(
                         {
@@ -87,7 +94,24 @@ class FakeServer:
             self.messages.append(data)
             self._news.set()
             query = data["payload"]["query"]
-            if self.protocol is None and ("setup" in query or "homeProtocol" in query):
+            unknown = [
+                word
+                for word, since in (
+                    ("homeProtocol", 2),
+                    ("setup", 2),
+                    ("homeTells", 3),
+                    ("known", 4),
+                    ("homeAsks", 5),
+                )
+                if word in query and (self.protocol or 1) < since
+            ]
+            if (self.protocol or 1) < 4 and (
+                '"climate"' in message.data or '"known"' in message.data
+            ):
+                unknown.append("a field of protocol 4")
+            if (self.protocol or 1) < 5 and '"hint"' in message.data:
+                unknown.append("a field of protocol 5")
+            if unknown:
                 # as graphql does: the whole question, for one unknown field
                 await self.say(
                     {"id": data["id"], "type": "error", "payload": {"message": "no"}}
@@ -103,7 +127,63 @@ class FakeServer:
                 await self.result(data["id"], {"homeChanged": True})
             elif "homeKept" in query:
                 await self.result(data["id"], {"homeKept": True})
+            elif "homeAsks" in query:
+                await self._answer(data)
+            elif "homeTells" in query and isinstance(self.tells, str):
+                await self.say(
+                    {
+                        "id": data["id"],
+                        "type": "data",
+                        "payload": {"data": None, "errors": [{"message": self.tells}]},
+                    }
+                )
+            elif "homeTells" in query and self.tells is not None:
+                await self.result(data["id"], {"homeTells": self.tells})
         return socket
+
+    async def _answer(self, data: dict[str, Any]) -> None:
+        """Say whether it can be asked, or what the things are."""
+        said: dict[str, Any] = {
+            "offered": self.answers is not None,
+            "problem": None,
+            "things": [],
+        }
+        if question := data["payload"]["variables"].get("question"):
+            self.questions.append(question)
+            if self.thought:
+                # nobody else waits meanwhile
+                asyncio.get_running_loop().create_task(self._think(data["id"]))
+                return
+            said |= self._about(question)
+        await self.result(data["id"], {"homeAsks": said})
+
+    async def _think(self, name: str) -> None:
+        assert self.thought
+        await self.thought.wait()
+        if self._socket is None or self._socket.closed:
+            return
+        said = {"offered": True, "problem": None, "things": []}
+        said |= self._about(self.questions[-1])
+        await self.result(name, {"homeAsks": said})
+
+    def _about(self, question: dict[str, Any]) -> dict[str, Any]:
+        """Their names -> what they are, as the test says; or a problem."""
+        if isinstance(self.answers, str):
+            return {"problem": self.answers}
+        ids = {one["name"]: one["id"] for one in question["things"]}
+        rooms = {one["name"]: one["id"] for one in question["rooms"]}
+        return {
+            "things": [
+                {
+                    "name": None,
+                    "turned": False,
+                    **more,
+                    "id": ids.get(name, 9999),
+                    "room": rooms.get(more.get("room")),
+                }
+                for name, more in self.answers.items()
+            ]
+        }
 
     async def result(self, name: str, data: dict[str, Any]) -> None:
         """Answer one mutation."""

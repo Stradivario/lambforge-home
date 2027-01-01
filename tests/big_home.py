@@ -238,14 +238,57 @@ def devices() -> list[Device]:
     ]
 
 
-def furnish(hass: HomeAssistant, owner: ConfigEntry) -> dict[str, Any]:
+def machines() -> list[Device]:
+    """A well with its tank, a grow box and machines, as their makers name them."""
+    return [
+        Device("Well controller", "Basement")
+        .has("switch", "Pump Relay Switch", "on")
+        .has("sensor", "Pump Status", "running", kind="enum", category=DIAGNOSTIC)
+        .has("binary_sensor", "Pressostat Low Pressure", "off", category=DIAGNOSTIC)
+        .has("sensor", "Last Run Duration", 12, "min")
+        .has("number", "Run limit", 30, "min", category=CONFIG),
+        Device("Level meter", "Basement")
+        .has("sensor", "Liquid level", 64, "%", category=DIAGNOSTIC)
+        .has("sensor", "Liquid volume", 3200, "L", category=DIAGNOSTIC),
+        Device("Pressure pump", "Basement")
+        .has("sensor", "Flow", 0, "L/min", kind="volume_flow_rate")
+        .has("sensor", "Firmware status", "ok", category=DIAGNOSTIC),
+        Device("Box", "Floor 0")
+        .has("switch", "HPS Lamp Switch", "on")
+        .has("switch", "Box Fan Switch", "on")
+        .has("switch", "Internal Fan Switch", "off")
+        .has("switch", "Water Pump", "off")
+        .has("switch", "Heating Unit", "off")
+        .has("switch", "LED", "on", category=CONFIG)
+        .measures("°C", Temperature=26.1)
+        .has("sensor", "Humidity", 55, "%", kind="humidity"),
+        Device("Washing machine", "Laundry")
+        .has("sensor", "Wash cycle status", "rinse", kind="enum")
+        .has("sensor", "Remaining time", 24, "min", kind="duration")
+        .has("switch", "Child lock", "off"),
+        Device("Printer", "Studio")
+        .has("sensor", "Print progress", 40, "%")
+        .has("sensor", "Print status", "printing"),
+        Device("Island lighting", "Kitchen").has("switch", "", "on"),
+        Device("Hall", "Hall").has("switch", "", "off"),
+        Device("Desk lamp", "Studio").has("light", "", "on").has("switch", "", "on"),
+        Device("Outdoor floor heating").has("switch", "", "off"),
+        Device("Television", "Studio").has("switch", "", "on", kind="outlet"),
+    ]
+
+
+def furnish(
+    hass: HomeAssistant, owner: ConfigEntry, made: list[Device] | None = None
+) -> dict[str, Any]:
     """Put it all in the home; the Energy settings that go with it are returned."""
+    made = made or devices()
     floors, areas = fr.async_get(hass), ar.async_get(hass)
     for name, level in FLOORS.items():
         if not floors.async_get_floor_by_name(name):
             floors.async_create(name, level=level)
     room_of: dict[str | None, str | None] = {None: None}
-    for name, floor in ROOMS.items():
+    rooms = {one.room: None for one in made if one.room} | ROOMS
+    for name, floor in rooms.items():
         on = floors.async_get_floor_by_name(floor) if floor else None
         room = areas.async_get_area_by_name(name) or areas.async_create(
             name, floor_id=on.floor_id if on else None
@@ -254,7 +297,7 @@ def furnish(hass: HomeAssistant, owner: ConfigEntry) -> dict[str, Any]:
 
     ids: dict[str | None, str] = {}
     entities = er.async_get(hass)
-    for one in devices():
+    for one in made:
         device = dr.async_get(hass).async_get_or_create(
             config_entry_id=owner.entry_id,
             identifiers={("invented", one.name)},

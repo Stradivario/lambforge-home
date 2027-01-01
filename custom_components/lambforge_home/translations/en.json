@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect this home",
-        "description": "Open your page, choose \"Connect a home\" and type the code it shows. The code works once, for ten minutes.\n\nEnter only a code that you made yourself: whoever made it will see what you choose to show.\n\nNothing is shown until you choose it, and nothing in your home can be changed from the page. This is an unofficial integration.",
+        "description": "Open your page, choose \"Connect a home\" and type the code it shows. The code works once, for ten minutes.\n\nEnter only a code that you made yourself: whoever made it will see what you choose to show, and can invite others to look.\n\nNothing is shown until you choose it, and nothing in your home can be changed from the page. This is an unofficial integration.",
         "data": {
           "code": "Code",
           "server": "Server address"
@@ -27,7 +27,7 @@
       },
       "reconfigure": {
         "title": "Connect to another server",
-        "description": "Now it is connected to {server}. Make a new code on the page that should show this home, and type it here with the address of its server.\n\n**Whoever made the code will see, at the address below, everything you have chosen to show.** The choice and how the page looks stay as they are. Until the new server accepts the code, nothing changes.",
+        "description": "Now it is connected to {server}. Make a new code on the page that should show this home, and type it here with the address of its server.\n\n**Whoever made the code will see, at the address below, everything you have chosen to show, and get what your home tells. They can invite others to look.** The choice, what is told and how the page looks stay as they are. Until the new server accepts the code, nothing changes.",
         "data": {
           "code": "Code",
           "server": "Server address"
@@ -60,23 +60,57 @@
         "description": "Nothing is shown yet. We can look at your rooms, lights, sun, battery and grid here, in Home Assistant, and fill in the list for you. You see it before anything leaves.",
         "menu_options": {
           "propose": "Propose for me",
+          "ask": "Arrange with AI",
           "choose": "I will choose"
         },
         "menu_option_descriptions": {
           "propose": "The list comes filled in; you look at it and confirm",
+          "ask": "An AI model says what each thing is, also when its name does not. First you see what is sent",
           "choose": "An empty list, which you fill in"
+        }
+      },
+      "change": {
+        "title": "What do you want to change",
+        "menu_options": {
+          "choose": "What may be seen",
+          "ask": "Arrange with AI",
+          "tell": "Tell me when..."
+        },
+        "menu_option_descriptions": {
+          "choose": "The things that are shown on your page",
+          "ask": "An AI model says what each thing is, also when its name does not. First you see what is sent",
+          "tell": "Your home tells you by itself: a light is left on, it rains through an open window, the power went"
+        }
+      },
+      "ask": {
+        "title": "Arrange with AI",
+        "description": "**Nothing has been sent yet.** When you press the button, the names of {count} things that could be on your page are sent once, with the names of their devices, rooms and floors, and with their kind and unit, through {server} to an AI model. It proposes what each one is and where it belongs.\n\n**Not sent:** what they say or measure, whether they are on or off, and nothing that is, or is named as, a lock, an alarm, a garage door, a camera, motion, a person or where somebody is.\n\nThis is the one time that something you did not choose leaves Home Assistant. {server} does not keep it. The AI service it uses keeps the question and the answer for up to a day, unless whoever runs {server} set it otherwise.\n\nYou see the proposal before anything of it is used.",
+        "submit": "Send and arrange"
+      },
+      "arranged": {
+        "title": "Is this right?",
+        "description": "**The AI proposes {count} things, {rooms} rooms.** It can be wrong: look through it, take out or add what you like. Only after you submit, {server} will see the name, the state and the room of these, and of nothing else. So will whoever you invite to your page.\n\nSun: {named_sun}\nBattery: {named_battery}\nGrid: {named_grid}\nThe home takes: {named_load}\nWater and pumps: {named_water}\nHeating and cooling: {named_heating}\nGrow box, machines, lamps behind a switch: {named_machines}\nTemperature and humidity: {temperatures}\nLights: {lights}\nDoors and windows: {contacts}\n\nThe names here are the ones your page will propose; in the list below is the name each has in Home Assistant. Fits too, but left out to keep the list short: {left}.",
+        "data": {
+          "entities": "Shown on your page"
+        }
+      },
+      "by_rules": {
+        "title": "Without the AI",
+        "description": "This list was made here, in Home Assistant, by our own rules, from the rooms, the kinds and the names: **{count} things, {rooms} rooms.** Some of it may be missing. Take out or add what you like. Only after you submit, {server} will see the name, the state and the room of these. So will whoever you invite to your page.\n\nYou can try the AI again later: Configure, \"Arrange with AI\".",
+        "data": {
+          "entities": "Shown on your page"
         }
       },
       "propose": {
         "title": "Is this right?",
-        "description": "**{count} things, {rooms} rooms.** Take out or add what you like. Nothing has left Home Assistant yet: only after you submit, {server} will see the name, the state and the room of these, and of nothing else.\n\nTemperature and humidity: {temperatures}\nLights: {lights}\nDoors and windows: {contacts}\nHeating and cooling: {heating}\nSun: {sun}\nBattery: {battery}\nGrid: {grid}\nThe home takes: {load}\nWater: {water}\n\nFits too, but left out to keep the list short: {left}. Motion and presence are never proposed, because they say when nobody is home.",
+        "description": "**{count} things, {rooms} rooms.** Take out or add what you like. The list was made here, in Home Assistant, and nothing was sent for it: only after you submit, {server} will see the name, the state and the room of these, and of nothing else. So will you on your page, and whoever you invite to it.\n\nTemperature and humidity: {temperatures}\nLights: {lights}\nDoors and windows: {contacts}\nHeating and cooling: {heating}\nSun: {sun}\nBattery: {battery}\nGrid: {grid}\nThe home takes: {load}\nWater and pumps: {water}\nGrow box, washing machine, 3D printer: {machines}\n\nFits too, but left out to keep the list short: {left}. Motion and presence are never proposed, because they say when nobody is home.",
         "data": {
           "entities": "Shown on your page"
         }
       },
       "choose": {
         "title": "What may be seen",
-        "description": "Only what you pick here leaves Home Assistant: its name, state and room. {server} sees it. Everything else stays, its name too. At most {max}.\n\nLocks, alarms, garage doors, cameras and people can not be picked.",
+        "description": "With this form only what you pick leaves Home Assistant: its name, state and room. {server} sees it, and so does whoever you invite to your page. Nothing else leaves with it, not even a name. At most {max}.\n\nLocks, alarms, garage doors, cameras and people can not be picked.",
         "data": {
           "entities": "Shown on your page",
           "add": "Add what is proposed"
@@ -87,16 +121,76 @@
       },
       "more": {
         "title": "Your list, with what is new",
-        "description": "**Added: {count}.** What you had is still here. Take out what you do not want. Nothing is kept until you submit; then {server} sees these too.\n\nTemperature and humidity: {temperatures}\nLights: {lights}\nDoors and windows: {contacts}\nHeating and cooling: {heating}\nSun: {sun}\nBattery: {battery}\nGrid: {grid}\nThe home takes: {load}\nWater: {water}\n\nFits too, but left out to keep the list short: {left}.",
+        "description": "**Added: {count}.** What you had is still here. Take out what you do not want. Nothing is kept until you submit; then {server} sees these too, and so does whoever you invited.\n\nTemperature and humidity: {temperatures}\nLights: {lights}\nDoors and windows: {contacts}\nHeating and cooling: {heating}\nSun: {sun}\nBattery: {battery}\nGrid: {grid}\nThe home takes: {load}\nWater and pumps: {water}\nGrow box, washing machine, 3D printer: {machines}\n\nFits too, but left out to keep the list short: {left}.",
         "data": {
           "entities": "Shown on your page"
+        }
+      },
+      "tell": {
+        "title": "Tell me when...",
+        "description": "Each of these is off until you turn it on. It is decided here, in Home Assistant, and comes as a short notification to your phone through {server}. Nothing is named in it except what you chose to show. Neither we nor your page keep it.\n\n**Who is home, what the weather is and whether there is power are only read here, for the rule, and are not sent. But \"everybody left\" says by itself that nobody is home: {server} reads the message while it passes it on, and it shows on the locked screen of your phone.**\n\nTurn notifications on there, too: on your page, Settings, \"Your home tells you\".",
+        "data": {
+          "left": "Everybody left and a light is on",
+          "rain": "It rains, or will within the hour, and a window or a door is open",
+          "grid": "The power went, and when it is back",
+          "battery": "The battery is getting low",
+          "water": "The water is running low",
+          "quiet_from": "Quiet from",
+          "quiet_to": "Quiet until"
+        },
+        "data_description": {
+          "left": "Five minutes after the last one left, once per leaving. **The message itself says that nobody is home**",
+          "rain": "Once per rain, when something has been open for three minutes",
+          "grid": "With how full the battery is, if you chose to show it",
+          "battery": "Once, when it falls under the limit you set on the next page",
+          "water": "Once, when it falls under the limit you set on the next page. For a tank that is shown in per cent",
+          "quiet_from": "Nothing is told between these two. What still holds after that is told then",
+          "quiet_to": "Leave both empty to be told at any time"
+        }
+      },
+      "tell_how": {
+        "title": "Where to look",
+        "description": "Filled in with what looks right here. Who is home, the weather and the power are read only for these rules; they do not have to be on your page and are not sent.",
+        "data": {
+          "left_people": "Who lives here",
+          "left_besides": "Lights that may stay on",
+          "rain_weather": "What says that it rains",
+          "rain_besides": "Windows and doors that may stay open",
+          "grid_by": "What says that there is power",
+          "battery_by": "How full the battery is",
+          "battery_limit": "Tell me under",
+          "water_by": "How full the water tank is",
+          "water_limit": "Tell me under"
+        },
+        "data_description": {
+          "left_people": "Pick everybody: whoever is not here is not waited for, and the message says that all have left",
+          "left_besides": "They are not told of. All the other lights on your page are",
+          "rain_weather": "A weather service with a forecast by the hour, or a rain sensor",
+          "rain_besides": "They are not told of. All the other windows and doors on your page are",
+          "grid_by": "Volts of the grid, or a sensor that is off without power. It must go on speaking without power, so a smart plug will not do",
+          "battery_by": "Of what you chose to show. Of several batteries it is the average",
+          "water_by": "Of what you chose to show"
         }
       }
     },
     "error": {
       "left_out": "These can not be shown: {entities}",
       "too_many": "Pick {max} at most.",
-      "nothing_found": "We found nothing that surely belongs here. Pick it yourself below."
+      "nothing_found": "We found nothing that surely belongs here. Pick it yourself below.",
+      "silent_one": "One thing from your Energy settings does not answer yet. Home Assistant may have just started: wait a minute and open this again.",
+      "silent": "{silent} things from your Energy settings do not answer yet. Home Assistant may have just started: wait a minute and open this again.",
+      "both_times": "Fill in both, or neither.",
+      "old_server": "The server does not know this yet. Try again when it is updated.",
+      "no_lights": "You chose no light to show. Add one first: Configure, \"What may be seen\".",
+      "no_openings": "You chose no window and no door to show. Add one first: Configure, \"What may be seen\".",
+      "no_percents": "You chose nothing that is shown in per cent. Add it first: Configure, \"What may be seen\".",
+      "pick_one": "Pick at least one, or go back and turn this off.",
+      "no_tracker": "Home Assistant does not know where these are, they have no phone in it: {people}",
+      "ask_failed": "The AI gave no answer that can be used. The names may have been sent once; they are not sent again by themselves.",
+      "ask_today": "The AI was asked as often as it may be today. Try again tomorrow. Nothing was passed on to it."
+    },
+    "progress": {
+      "asking": "The AI is looking at the names. It usually takes under a minute, and at most two."
     }
   }
 }

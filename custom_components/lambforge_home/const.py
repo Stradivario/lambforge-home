@@ -14,6 +14,16 @@ CONF_ENTITIES: Final = "entities"
 # Offered and not taken, or taken away: not offered again.
 CONF_DECLINED: Final = "declined"
 CONF_ADD: Final = "add"
+# What "Arrange with AI" said of the chosen ones, once it was submitted (ask.py).
+CONF_HINTS: Final = "hints"
+# What the person wants to be told (tell.py); what is not there is off.
+CONF_TELL: Final = "tell"
+CONF_LEFT: Final = "left"
+CONF_RAIN: Final = "rain"
+CONF_GRID: Final = "grid"
+CONF_BATTERY: Final = "battery"
+CONF_WATER: Final = "water"
+CONF_QUIET: Final = "quiet"
 
 # The server takes no more.
 MAX_ENTITIES: Final = 300
@@ -21,8 +31,14 @@ MAX_AREAS: Final = 100
 MAX_FLOORS: Final = 20
 MAX_TEXT: Final = 255
 
-# What we speak: 2 = keeps how the page looks. The lower of the two is used.
-PROTOCOL: Final = 2
+# What we speak: 2 = keeps how the page looks, 3 = tells by itself, 4 = keeps the
+# objects of the house and what was known when it was arranged, and says what a
+# thermostat measures, 5 = may ask once what its things are (ask.py), and says what
+# was submitted of the answer. The lower of the two is used.
+PROTOCOL: Final = 5
+TELL_PROTOCOL: Final = 3
+OBJECTS_PROTOCOL: Final = 4
+ASK_PROTOCOL: Final = 5
 
 # A proposal a person can look through.
 MAX_PROPOSED: Final = 60
@@ -34,7 +50,27 @@ MAX_ROOM_VALUES: Final = 2
 MAX_ROOM_NAME: Final = 60
 MAX_SAVES_A_MINUTE: Final = 20
 
+# What is told (`NEWS_LIMITS` of the server).
+MAX_NAMES: Final = 10
+MAX_NAME: Final = 60
+# The server would take a few more; what it makes of its own is among them.
+MAX_TOLD_A_DAY: Final = 12
+
+# What is asked about at once (the server takes no more).
+MAX_ASKED: Final = 300
+MAX_ASKED_NAME: Final = 100
+MAX_ASKED_DEVICE: Final = 60
+MAX_ASKED_BYTES: Final = 100 * 1024
+
 # Seconds.
+# How long the person waits for the answer: the server gives up before it. And
+# how long the form waits for a connection that is just being made.
+ASKED_WITHIN: Final = 105
+READY_WITHIN: Final = 3
+# How often the rules are looked at, and the shortest time between two messages
+# of a kind.
+LOOK_EVERY: Final = 15
+TELL_AGAIN: Final = 30 * 60
 BEAT_EVERY: Final = 30
 ANSWER_WITHIN: Final = 15
 BATCH: Final = 1

@@ -38,6 +38,24 @@
     "found": ["SOLAR: Inverter 1 PV power", "SOLAR: Inverter 2 PV power", "BATTERY: Inverter 1 battery power", "BATTERY: Inverter 2 battery power", "BATTERY_LEVEL: Battery 1 SOC", "BATTERY_LEVEL: Battery 2 SOC", "BATTERY_LEVEL: Battery 3 SOC", "BATTERY_LEVEL: Battery 4 SOC", "GRID: Inverter 1 grid L1 power", "GRID: Inverter 1 grid L2 power", "GRID: Inverter 2 grid L1 power", "GRID: Inverter 2 grid L2 power", "LOAD: Inverter 1 load power", "LOAD: Inverter 2 load power"]
   },
   {
+    "about": "two inverters and what watches one battery",
+    "things": [
+      ["Inverter 1 battery power", 400, "W", "power", null],
+      ["Inverter 2 battery power", 300, "W", "power", null],
+      ["jk-bms power", 350, "W", "power", null],
+      ["Пакет мощност", 350, "W", "power", null]
+    ],
+    "found": ["BATTERY: Inverter 1 battery power", "BATTERY: Inverter 2 battery power"]
+  },
+  {
+    "about": "what watches the battery, when nothing else does",
+    "things": [
+      ["jk-bms power", 350, "W", "power", null],
+      ["jk-bms SOC", 71, "%", "battery", null]
+    ],
+    "found": ["BATTERY: jk-bms power", "BATTERY_LEVEL: jk-bms SOC"]
+  },
+  {
     "about": "a total that says so",
     "things": [
       ["Total PV power", 3000, "W", "power", null],

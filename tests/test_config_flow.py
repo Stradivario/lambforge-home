@@ -134,6 +134,7 @@ async def _arranged(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
             }
         ],
         "rooms": [],
+        "known": None,
     }
     kept = HouseSetup(hass, entry.entry_id)
     assert await kept.keep(setup, entry.options[CONF_ENTITIES], []) is None
@@ -275,10 +276,12 @@ async def test_choosing(
     await server.until("homeRequests")
     hass.states.async_set("cover.car", "open", {"device_class": "garage"})
     form = await hass.config_entries.options.async_init(entry.entry_id)
+    assert form["menu_options"] == ["choose", "tell"]
 
     async def send(data: dict) -> dict:
         return await hass.config_entries.options.async_configure(form["flow_id"], data)
 
+    await send({"next_step_id": "choose"})
     bad = await send({CONF_ENTITIES: ["cover.car", "light.hall"]})
     assert bad["errors"] == {CONF_ENTITIES: "left_out"}
     assert bad["description_placeholders"]["entities"] == "cover.car"

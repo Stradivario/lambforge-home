@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -23,19 +24,27 @@ from custom_components.lambforge_home.propose import (
     live,
     of_day,
     propose,
+    tanks,
     thing,
     water,
 )
 from custom_components.lambforge_home.shown import may_be_shown
+from custom_components.lambforge_home.words import (
+    Place,
+    object_kind,
+    says_it_grows,
+    words_of,
+)
 from homeassistant.config_entries import FlowType
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar
 
-from .big_home import ROOMS, furnish
+from .big_home import ROOMS, furnish, machines
 from .conftest import CODE, FakeServer
 
 NAMES = json.loads((Path(__file__).parent / "names.json").read_text())
+OBJECTS = json.loads((Path(__file__).parent / "objects.json").read_text())
 
 
 @pytest.mark.parametrize("case", NAMES, ids=[case["about"] for case in NAMES])
@@ -60,6 +69,29 @@ def test_names_mean_the_same_as_on_the_page(case: dict[str, Any]) -> None:
         *(("WATER", one) for one in water(things)),
     ]
     assert [f"{kind}: {one.name}" for kind, one in found] == case["found"]
+
+
+@pytest.mark.parametrize("case", OBJECTS, ids=[case["about"] for case in OBJECTS])
+def test_objects_mean_the_same_as_on_the_page(case: dict[str, Any]) -> None:
+    """The page reads this one too."""
+    things = [
+        thing(f"{domain}.n{at}", name, state, unit, kind=kind)
+        for at, (name, domain, state, unit, kind, _) in enumerate(case["things"])
+    ]
+    room = words_of(case["room"])
+    place = Place(
+        tuple(room),
+        says_it_grows(room) or any(says_it_grows(one.words) for one in things),
+        bool(tanks(things)),
+    )
+    whole = water(things)
+    found = {
+        one.name: "WATER"
+        if one in whole
+        else object_kind(one.words, one.domain, one.unit, one.kind, place)
+        for one in things
+    }
+    assert found == {name: kind for name, *_, kind in case["things"]}
 
 
 @pytest.fixture
@@ -206,8 +238,51 @@ async def test_a_home_without_energy_settings(
     assert not [one for one in found if "energy" in one or one.endswith("_total")]
 
 
+async def test_the_machines_of_a_home(hass: HomeAssistant) -> None:
+    """A well, a grow box, a washing machine: by what their makers call them."""
+    owner = MockConfigEntry(domain="invented")
+    owner.add_to_hass(hass)
+    furnish(hass, owner, machines())
+    proposal = await propose(hass)
+    found: dict[str, list[str]] = {}
+    for one, kind in proposal.found.items():
+        found.setdefault(kind, []).append(one)
+    assert found == {
+        # the only level of the tank, although the device calls it a detail
+        "WATER": [
+            "sensor.level_meter_liquid_volume",
+            "sensor.level_meter_liquid_level",
+            "sensor.pressure_pump_flow",
+        ],
+        "WELL": [
+            "switch.well_controller_pump_relay_switch",
+            "sensor.well_controller_pump_status",
+            "binary_sensor.well_controller_pressostat_low_pressure",
+        ],
+        "TEMPERATURE": ["sensor.box_temperature"],
+        "HEAT": ["switch.outdoor_floor_heating"],
+        "GROW_LAMP": ["switch.box_hps_lamp_switch"],
+        "GROW_FAN": ["switch.box_box_fan_switch", "switch.box_internal_fan_switch"],
+        "GROW_PUMP": ["switch.box_water_pump"],
+        "GROW": ["switch.box_heating_unit"],
+        "WASHER": [
+            "sensor.washing_machine_wash_cycle_status",
+            "sensor.washing_machine_remaining_time",
+        ],
+        "PRINTER": ["sensor.printer_print_progress", "sensor.printer_print_status"],
+        "LIGHT": ["light.desk_lamp"],
+        # not the one that is a light already
+        "LAMP": ["switch.island_lighting", "switch.hall"],
+        "HUMIDITY": ["sensor.box_humidity"],
+    }
+
+
 async def _options(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, Any]:
-    return await hass.config_entries.options.async_init(entry.entry_id)
+    """Open Configure, and go on to the list when something is chosen."""
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    if menu["step_id"] == "init":
+        return menu
+    return await _send(hass, menu, {"next_step_id": "choose"})
 
 
 async def _send(hass: HomeAssistant, flow: dict[str, Any], data: Any) -> dict[str, Any]:
@@ -346,6 +421,71 @@ async def test_a_long_proposal_is_cut(
     assert form["description_placeholders"]["left"] == str(everything - MAX_PROPOSED)
     assert "sensor.water_tank_level" in listed
     assert all(f"light.{room.lower().replace(' ', '_')}_spot_0" in listed for room in ROOMS)
+
+
+def _inverters(hass: HomeAssistant, answer: bool, *without: str) -> None:
+    """Both of them, as they are in the first minute of Home Assistant."""
+    for state in hass.states.async_all("sensor"):
+        if re.match(r"sensor\.voltara_[12]_", state.entity_id):
+            quiet = not answer and state.entity_id not in without
+            hass.states.async_set(
+                state.entity_id, "unavailable" if quiet else "1500", state.attributes
+            )
+
+
+async def test_what_does_not_answer_yet_is_said(
+    hass: HomeAssistant, server: FakeServer, big: dict[str, Any]
+) -> None:
+    """Right after a start: no sun and no grid, and the form says so."""
+    _inverters(hass, answer=False)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_SERVER: server.address, "home_id": "h1", "token": "lfh_test"},
+    )
+    entry.add_to_hass(hass)
+    form = await _send(hass, await _options(hass, entry), {"next_step_id": "propose"})
+    assert form["step_id"] == "propose"
+    assert form["description_placeholders"]["sun"] == "0"
+    assert form["errors"] == {"base": "silent"}
+    # of each inverter: three counters, and the power of four
+    assert form["description_placeholders"]["silent"] == "14"
+    listed = _listed(form)
+    assert not [one for one in listed if re.match(r"sensor\.voltara_[12]_", one)]
+    # the sentence stops nothing
+    done = await _send(hass, form, {CONF_ENTITIES: listed})
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    # still nothing: said again, and nothing is offered
+    again = await _options(hass, entry)
+    assert again["errors"] == {"base": "silent"}
+    assert CONF_ADD not in again["data_schema"].schema
+
+    # all but one, and then all of them
+    last = "sensor.voltara_2_pv_energy_total"
+    _inverters(hass, answer=True)
+    hass.states.async_set(last, "unknown", hass.states.get(last).attributes)
+    some = await _options(hass, entry)
+    assert some["errors"] == {"base": "silent_one"}
+    _inverters(hass, answer=True)
+    form = await _options(hass, entry)
+    assert form["errors"] == {}
+    assert form["description_placeholders"]["new"] == "12"
+    more = await _send(hass, form, {CONF_ENTITIES: listed, CONF_ADD: True})
+    assert more["description_placeholders"]["sun"] == "4"
+    assert "sensor.voltara_1_pv_power" in _listed(more)
+
+
+async def test_only_the_energy_settings_are_waited_for(
+    hass: HomeAssistant, big: dict[str, Any]
+) -> None:
+    """A lamp without power is not news, nor one string of a whole that speaks."""
+    for one in ("light.hall_ceiling", "sensor.voltara_1_pv1_power"):
+        hass.states.async_set(one, "unavailable", hass.states.get(one).attributes)
+    assert (await propose(hass)).silent == frozenset()
+    _inverters(hass, answer=False)
+    big["energy_sources"].clear()
+    assert (await propose(hass)).silent == frozenset()
 
 
 async def test_an_empty_home(hass: HomeAssistant, server: FakeServer) -> None:

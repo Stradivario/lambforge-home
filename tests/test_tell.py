@@ -1,0 +1,637 @@
+"""What the home tells by itself, and what of it leaves."""
+
+import asyncio
+from collections.abc import Callable
+from datetime import timedelta
+import json
+from typing import Any
+
+from freezegun import api as freezegun_api
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from custom_components.lambforge_home import connection as connection_module
+from custom_components.lambforge_home.const import (
+    CONF_ENTITIES,
+    CONF_TELL,
+    DOMAIN,
+    LOOK_EVERY,
+)
+from custom_components.lambforge_home.propose import propose
+from custom_components.lambforge_home.tell import Teller
+from homeassistant.const import EVENT_CALL_SERVICE
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+from .big_home import furnish
+from .conftest import FakeServer
+
+pytestmark = pytest.mark.freeze_time("2027-01-01 12:00:00+00:00")
+
+LEFT = {"left": {"people": ["person.covert_ana"], "besides": []}, "quiet": {}}
+NIGHT = {"from": "22:00:00", "to": "07:00:00"}
+
+
+@pytest.fixture(autouse=True)
+async def _real_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the day of the home is ours: the connection lives in real time."""
+    # through its module: a name of ours would be frozen with the rest
+    asyncio.get_running_loop().time = freezegun_api.real_monotonic
+    monkeypatch.setattr(connection_module, "ANSWER_WITHIN", 5)
+
+
+@pytest.fixture(autouse=True)
+async def _utc(_real_connection: None, hass: HomeAssistant) -> None:
+    await hass.config.async_set_time_zone("UTC")
+
+
+class Days:
+    """Time goes, and the rules are looked at."""
+
+    def __init__(
+        self, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Know every teller that runs, and look instead of its timer."""
+        self._freezer = freezer
+        self._run: list[Teller] = []
+        start = Teller.start
+
+        async def known(teller: Teller, home_id: str) -> Callable[[], None]:
+            end = await start(teller, home_id)
+            self._run.append(teller)
+
+            def ended() -> None:
+                self._run.remove(teller)
+                end()
+
+            return ended
+
+        monkeypatch.setattr(Teller, "start", known)
+
+    async def go(self, minutes: float) -> None:
+        """So many minutes pass."""
+        for _ in range(round(minutes * 60 / LOOK_EVERY)):
+            self._freezer.tick(timedelta(seconds=LOOK_EVERY))
+            for teller in list(self._run):
+                await teller.look()
+            await asyncio.sleep(0)
+
+
+@pytest.fixture
+def days(freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch) -> Days:
+    """The clock of this home."""
+    return Days(freezer, monkeypatch)
+
+
+def _put(hass: HomeAssistant, entry: MockConfigEntry, tell: dict, *more: str) -> None:
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            CONF_ENTITIES: [*entry.options[CONF_ENTITIES], *more],
+            CONF_TELL: tell,
+        },
+    )
+
+
+async def _start(hass: HomeAssistant, server: FakeServer, entry: Any) -> None:
+    before = server.count("homeRequests {")
+    await hass.config_entries.async_setup(entry.entry_id)
+    await server.until("homeRequests {", before + 1)
+    await server.until("homeBeat", before + 1)
+
+
+def _is(hass: HomeAssistant, entity_id: str, state: str, **attributes: Any) -> None:
+    hass.states.async_set(entity_id, state, attributes)
+
+
+def _told(server: FakeServer) -> list[dict[str, Any]]:
+    return [
+        message["payload"]["variables"]
+        for message in server.messages
+        if "homeTells" in message["payload"]["query"]
+    ]
+
+
+async def test_everybody_left(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """A kind and the room of a chosen light; nobody is named, nothing is called."""
+    services: list[Any] = []
+    hass.bus.async_listen(EVENT_CALL_SERVICE, services.append)
+    _put(hass, entry, LEFT)
+    _is(hass, "person.covert_ana", "home", friendly_name="Covert Ana")
+    _is(hass, "light.covert_lamp", "on", friendly_name="Covert lamp")
+    await _start(hass, server, entry)
+    await days.go(5)
+    _is(hass, "person.covert_ana", "Covert office", friendly_name="Covert Ana")
+    await days.go(4)
+    assert _told(server) == []
+    await days.go(120)
+    assert _told(server) == [
+        {"kind": "LIGHT_LEFT_ON", "names": ["Hall"], "number": None, "room": "hall"}
+    ]
+    assert "covert" not in "".join(server.received).lower()
+    assert services == []
+
+
+async def test_a_group_of_lights(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """Its lights are named, not the room it was put in."""
+    _put(hass, entry, LEFT, "light.all", "light.own")
+    _is(hass, "person.covert_ana", "home")
+    for name, label, member in (
+        ("light.all", "All", "light.hall"),
+        ("light.own", "Garden", "light.covert"),
+    ):
+        hass.states.async_set(
+            name, "on", {"friendly_name": label, "entity_id": [member]}
+        )
+    await _start(hass, server, entry)
+    await days.go(5)
+    _is(hass, "person.covert_ana", "not_home")
+    await days.go(10)
+    assert _told(server)[0]["names"] == ["Hall", "Garden"]
+
+
+async def test_it_looks_by_itself_until_it_is_taken_out(
+    hass: HomeAssistant,
+    server: FakeServer,
+    entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every few seconds, and not after the entry is unloaded."""
+    looks: list[int] = []
+
+    async def look(_teller: Teller, _now: Any = None) -> None:
+        looks.append(1)
+
+    monkeypatch.setattr(Teller, "look", look)
+    _put(hass, entry, LEFT)
+    await _start(hass, server, entry)
+
+    async def later() -> None:
+        ahead = dt_util.utcnow() + timedelta(seconds=LOOK_EVERY + 1)
+        async_fire_time_changed(hass, ahead)
+        await hass.async_block_till_done()
+
+    await later()
+    assert len(looks) == 1
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await later()
+    assert len(looks) == 1
+
+
+async def test_a_light_that_may_stay_on(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """The person said so in the form."""
+    _put(hass, entry, {**LEFT, "left": {**LEFT["left"], "besides": ["light.hall"]}})
+    _is(hass, "person.covert_ana", "home")
+    await _start(hass, server, entry)
+    await days.go(5)
+    _is(hass, "person.covert_ana", "not_home")
+    await days.go(30)
+    assert _told(server) == []
+
+
+async def test_rooms_are_called_as_on_the_page(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """A room that was renamed there has that name here too; a window has its own."""
+    _put(
+        hass,
+        entry,
+        {"rain": {"weather": ["weather.covert"], "besides": []}, "quiet": {}},
+        "binary_sensor.pane",
+        "binary_sensor.kitchen_door",
+        "binary_sensor.free",
+    )
+    kitchen = ar.async_get(hass).async_get_area_by_name("Kitchen")
+    for name in ("pane", "kitchen_door"):
+        er.async_get(hass).async_get_or_create(
+            "binary_sensor", "test", name, suggested_object_id=name
+        )
+        er.async_get(hass).async_update_entity(
+            f"binary_sensor.{name}", area_id=kitchen.id
+        )
+    _is(hass, "binary_sensor.pane", "on", device_class="window", friendly_name="Pane")
+    _is(
+        hass,
+        "binary_sensor.kitchen_door",
+        "on",
+        device_class="door",
+        friendly_name="Door of the COOKERY",
+    )
+    _is(hass, "binary_sensor.free", "on", device_class="window", friendly_name="Roof\n")
+    _is(hass, "binary_sensor.covert", "on", device_class="window")
+    _is(hass, "weather.covert", "sunny")
+    await _start(hass, server, entry)
+    room = {
+        "id": kitchen.id,
+        "name": "Cookery",
+        "level": None,
+        "hidden": False,
+        "temperatureId": None,
+        "shows": [],
+    }
+    await server.ask("SETUP", "q1", setup={"parts": [], "rooms": [room]})
+    await server.until("homeKept")
+    await days.go(10)
+    assert _told(server) == []
+    _is(hass, "weather.covert", "pouring")
+    await days.go(1)
+    assert _told(server) == [
+        {
+            "kind": "RAIN_OPEN",
+            "names": ["Pane (Cookery)", "Door of the COOKERY", "Roof"],
+            "number": None,
+            "room": kitchen.id,
+        }
+    ]
+    assert "covert" not in "".join(server.received).lower()
+
+
+async def test_a_forecast_by_the_hour(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """It is asked of a real weather entity, and only while something is open."""
+    from homeassistant.components import weather
+
+    asked: list[int] = []
+
+    class Sky(weather.WeatherEntity):
+        entity_id = "weather.sky"
+        _attr_condition = "cloudy"
+        _attr_native_temperature = 20
+        _attr_native_temperature_unit = "°C"
+        _attr_supported_features = weather.WeatherEntityFeature.FORECAST_HOURLY
+
+        async def async_forecast_hourly(self) -> list[Any]:
+            asked.append(1)
+            at = dt_util.utcnow() + timedelta(minutes=40)
+            return [{"datetime": at.isoformat(), "condition": "rainy"}]
+
+    assert await async_setup_component(hass, "weather", {})
+    await hass.data[weather.DATA_COMPONENT].async_add_entities([Sky()])
+    _put(
+        hass,
+        entry,
+        {"rain": {"weather": ["weather.sky"], "besides": []}, "quiet": {}},
+        "binary_sensor.pane",
+    )
+    _is(hass, "binary_sensor.pane", "off", device_class="window", friendly_name="Pane")
+    await _start(hass, server, entry)
+    await days.go(20)
+    assert asked == []
+    _is(hass, "binary_sensor.pane", "on", device_class="window", friendly_name="Pane")
+    await days.go(19)
+    assert [one["kind"] for one in _told(server)] == ["RAIN_SOON"]
+    # every ten minutes, not every look
+    assert len(asked) == 2
+
+
+async def test_the_power_and_the_battery(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """How full the battery is, if it was chosen; the meter itself is not named."""
+    _put(
+        hass,
+        entry,
+        {"grid": {"by": ["sensor.covert_l1", "sensor.covert_l2"]}, "quiet": {}},
+        "sensor.house_battery_soc",
+    )
+    _is(
+        hass,
+        "sensor.house_battery_soc",
+        "61.6",
+        friendly_name="House battery SOC",
+        unit_of_measurement="%",
+        device_class="battery",
+    )
+    for phase in ("l1", "l2"):
+        _is(hass, f"sensor.covert_{phase}", "231.4")
+    await _start(hass, server, entry)
+    await days.go(5)
+    _is(hass, "sensor.covert_l1", "0")
+    await days.go(5)
+    # one phase is not the power
+    assert _told(server) == []
+    _is(hass, "sensor.covert_l2", "unavailable")
+    await days.go(5)
+    gone = {"kind": "GRID_GONE", "names": [], "number": 62, "room": None}
+    assert _told(server) == [gone]
+
+    # a restart in the dark says nothing again, and "back" is still waited for
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await _start(hass, server, entry)
+    await days.go(60)
+    assert _told(server) == [gone]
+    hass.states.async_remove("sensor.house_battery_soc")
+    _is(hass, "sensor.covert_l1", "229")
+    await days.go(5)
+    assert _told(server)[1:] == [
+        {"kind": "GRID_BACK", "names": [], "number": None, "room": None}
+    ]
+    assert "covert" not in "".join(server.received).lower()
+
+
+async def test_low_and_only_while_it_is_chosen(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """The middle of several; one that was taken out of the list is not read."""
+    _put(
+        hass,
+        entry,
+        {
+            "battery": {"by": ["sensor.a", "sensor.b", "sensor.covert"], "limit": 30},
+            "water": {"by": ["sensor.covert"], "limit": 50},
+            "quiet": {},
+        },
+        "sensor.a",
+        "sensor.b",
+    )
+    for name, level in (("a", "20"), ("b", "31"), ("covert", "1")):
+        _is(hass, f"sensor.{name}", level, unit_of_measurement="%")
+    await _start(hass, server, entry)
+    await days.go(30)
+    assert _told(server) == [
+        {"kind": "BATTERY_LOW", "names": [], "number": 26, "room": None}
+    ]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await _start(hass, server, entry)
+    await days.go(60)
+    assert len(_told(server)) == 1
+
+
+async def test_quiet_hours(
+    hass: HomeAssistant,
+    server: FakeServer,
+    entry: MockConfigEntry,
+    days: Days,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """At night nothing; in the morning what still holds."""
+    freezer.move_to("2027-01-01 21:50:00+00:00")
+    _put(
+        hass,
+        entry,
+        {
+            **LEFT,
+            "water": {"by": ["sensor.a"], "limit": 30},
+            "quiet": NIGHT,
+        },
+        "sensor.a",
+    )
+    _is(hass, "person.covert_ana", "home")
+    _is(hass, "sensor.a", "80", unit_of_measurement="%")
+    await _start(hass, server, entry)
+    await days.go(15)
+    _is(hass, "person.covert_ana", "not_home")
+    _is(hass, "sensor.a", "9", unit_of_measurement="%")
+    await days.go(60)
+    _is(hass, "sensor.a", "90", unit_of_measurement="%")
+    await days.go(7 * 60 + 40)
+    assert _told(server) == []
+    await days.go(20)
+    assert [one["kind"] for one in _told(server)] == ["LIGHT_LEFT_ON"]
+
+
+async def test_not_all_the_time(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """Half an hour between two of a kind, a dozen a day."""
+    _put(hass, entry, {"grid": {"by": ["binary_sensor.plug"]}, "quiet": {}})
+    await _start(hass, server, entry)
+    for _ in range(20):
+        _is(hass, "binary_sensor.plug", "on")
+        await days.go(3)
+        _is(hass, "binary_sensor.plug", "off")
+        await days.go(3)
+    kinds = [one["kind"] for one in _told(server)]
+    # two hours: every half an hour it went, and it came back
+    assert kinds == ["GRID_GONE", "GRID_BACK"] * 4
+    for _ in range(40):
+        _is(hass, "binary_sensor.plug", "on")
+        await days.go(3)
+        _is(hass, "binary_sensor.plug", "off")
+        await days.go(3)
+    assert len(_told(server)) == 12
+
+
+async def test_what_did_not_arrive(
+    hass: HomeAssistant,
+    server: FakeServer,
+    entry: MockConfigEntry,
+    days: Days,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It is said again until the server answers; "no" is an answer."""
+    monkeypatch.setattr(connection_module, "ANSWER_WITHIN", 0.05)
+    _put(hass, entry, {"grid": {"by": ["binary_sensor.plug"]}, "quiet": {}})
+    _is(hass, "binary_sensor.plug", "on")
+    await _start(hass, server, entry)
+    await days.go(1)
+    server.tells = None
+    _is(hass, "binary_sensor.plug", "off")
+    await days.go(1)
+    assert len(_told(server)) > 1
+    server.tells = "Too many messages."
+    await days.go(1)
+    count = len(_told(server))
+    await days.go(60)
+    assert len(_told(server)) == count
+
+
+async def test_disconnected_by_its_owner(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """The answer says so, and nothing more is told."""
+    _put(hass, entry, {"grid": {"by": ["binary_sensor.plug"]}, "quiet": {}})
+    _is(hass, "binary_sensor.plug", "off")
+    await _start(hass, server, entry)
+    server.tells = False
+    server.revoked = True
+    await days.go(60)
+    assert len(_told(server)) == 1
+    assert hass.config_entries.flow.async_progress()[0]["context"]["source"] == "reauth"
+
+
+async def test_a_server_of_before(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """It hears nothing it does not know; the form says why."""
+    server.protocol = 2
+    _put(hass, entry, {"grid": {"by": ["binary_sensor.plug"]}, "quiet": {}})
+    _is(hass, "binary_sensor.plug", "off")
+    await _start(hass, server, entry)
+    await days.go(10)
+    assert _told(server) == []
+    form = await _form(hass, entry)
+    bad = await _send(hass, form, {"grid": True})
+    assert bad["errors"] == {"base": "old_server"}
+    # turning it off is always possible
+    assert (await _send(hass, bad, {"grid": False}))["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_TELL not in entry.options
+
+
+async def test_nothing_is_left_behind(
+    hass: HomeAssistant,
+    server: FakeServer,
+    entry: MockConfigEntry,
+    days: Days,
+    hass_storage: dict[str, Any],
+) -> None:
+    """What was told is kept here, as kinds and times, and goes with the entry."""
+    _put(hass, entry, LEFT)
+    _is(hass, "person.covert_ana", "home")
+    await _start(hass, server, entry)
+    await days.go(5)
+    kept = f"{DOMAIN}.{entry.entry_id}.told"
+    assert kept not in hass_storage
+    _is(hass, "person.covert_ana", "not_home")
+    await days.go(10)
+    text = json.dumps(hass_storage[kept]["data"])
+    assert "LIGHT_LEFT_ON" in text
+    assert "hall" not in text.lower()
+    assert "ana" not in text
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert kept not in hass_storage
+
+
+# --- the form ---
+
+
+async def _send(hass: HomeAssistant, flow: dict[str, Any], data: Any) -> dict[str, Any]:
+    return await hass.config_entries.options.async_configure(flow["flow_id"], data)
+
+
+async def _form(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, Any]:
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    return await _send(hass, menu, {"next_step_id": "tell"})
+
+
+def _filled(form: dict[str, Any]) -> dict[str, Any]:
+    """What the form is filled in with, as the browser sends it back."""
+    return {
+        str(key): key.description["suggested_value"]
+        for key in form["data_schema"].schema
+        if (key.description or {}).get("suggested_value") is not None
+    }
+
+
+async def test_the_form_in_a_big_home(
+    hass: HomeAssistant, server: FakeServer, days: Days
+) -> None:
+    """Off at first; what is turned on comes filled in with what fits."""
+    owner = MockConfigEntry(domain="invented")
+    owner.add_to_hass(hass)
+    furnish(hass, owner)
+    _is(
+        hass,
+        "person.ana",
+        "home",
+        device_trackers=["device_tracker.ana"],
+        friendly_name="Ana",
+    )
+    _is(hass, "person.guest", "unknown", device_trackers=[], friendly_name="Guest")
+    _is(hass, "weather.by_day", "sunny", supported_features=1)
+    _is(hass, "weather.by_hour", "sunny", supported_features=3)
+    chosen = [
+        *(await propose(hass)).found,
+        "binary_sensor.washing_machine_door",
+    ]
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"server": server.address, "home_id": "h1", "token": "lfh_test"},
+        options={CONF_ENTITIES: chosen, "declined": ["light.hall_ceiling"]},
+    )
+    entry.add_to_hass(hass)
+
+    form = await _form(hass, entry)
+    assert _filled(form) == {
+        **dict.fromkeys(("left", "rain", "grid", "battery", "water"), False),
+        "quiet_from": "22:00:00",
+        "quiet_to": "07:00:00",
+    }
+    everything = dict.fromkeys(("left", "rain", "grid", "battery", "water"), True)
+    half = await _send(hass, form, {**everything, "quiet_from": "22:00:00"})
+    assert half["errors"] == {"quiet_to": "both_times"}
+    how = await _send(
+        hass, half, {**everything, "quiet_from": "22:00:00", "quiet_to": "06:30:00"}
+    )
+    filled = _filled(how)
+    assert filled == {
+        "left_people": ["person.ana"],
+        "rain_weather": ["weather.by_hour"],
+        "rain_besides": ["binary_sensor.washing_machine_door"],
+        "grid_by": [
+            f"sensor.voltara_{n}_grid_l{phase}_voltage"
+            for n in (1, 2)
+            for phase in (1, 2, 3)
+        ],
+        "battery_by": [f"sensor.voltara_pack_{n}_soc" for n in (1, 2, 3, 4)],
+        "battery_limit": 20,
+        "water_by": ["sensor.water_tank_level"],
+        "water_limit": 20,
+    }
+    assert CONF_TELL not in entry.options
+
+    bad = await _send(
+        hass,
+        how,
+        {**filled, "left_people": ["person.ana", "person.guest"], "grid_by": []},
+    )
+    assert bad["errors"] == {"left_people": "no_tracker", "grid_by": "pick_one"}
+    assert bad["description_placeholders"]["people"] == "Guest"
+    done = await _send(hass, bad, {**filled, "battery_limit": 35.0})
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    told = entry.options[CONF_TELL]
+    assert told["battery"] == {"by": filled["battery_by"], "limit": 35}
+    assert told["left"] == {"people": ["person.ana"], "besides": []}
+    assert told["quiet"] == {"from": "22:00:00", "to": "06:30:00"}
+    assert entry.options[CONF_ENTITIES] == chosen
+    assert entry.options["declined"] == ["light.hall_ceiling"]
+
+    # another choice does not forget it, and it comes back as it was
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    listed = await _send(hass, menu, {"next_step_id": "choose"})
+    fewer = [one for one in chosen if one != "sensor.voltara_pack_4_soc"]
+    await _send(hass, listed, {CONF_ENTITIES: fewer})
+    assert entry.options[CONF_TELL] == told
+    form = await _form(hass, entry)
+    assert _filled(form) == {**everything, "quiet_from": "22:00:00", "quiet_to": "06:30:00"}
+    how = await _send(hass, form, _filled(form))
+    assert _filled(how)["battery_by"] == filled["battery_by"][:3]
+    assert _filled(how)["battery_limit"] == 35
+    await _send(hass, how, _filled(how))
+
+    # and off again
+    await _send(hass, await _form(hass, entry), dict.fromkeys(everything, False))
+    assert CONF_TELL not in entry.options
+
+
+async def test_what_can_not_be_told(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry
+) -> None:
+    """Without a light, a window or a tank among the chosen it says so."""
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_ENTITIES: ["sensor.kitchen_temperature"]}
+    )
+    form = await _form(hass, entry)
+    bad = await _send(
+        hass, form, {"left": True, "rain": True, "battery": True, "water": True}
+    )
+    assert bad["errors"] == {
+        "left": "no_lights",
+        "rain": "no_openings",
+        "battery": "no_percents",
+        "water": "no_percents",
+    }

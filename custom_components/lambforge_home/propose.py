@@ -8,7 +8,7 @@ Names are read only for what the Energy settings leave open.
 """
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import chain
 import math
 from typing import Any
@@ -17,6 +17,7 @@ from homeassistant.const import (
     ATTR_DEVICE_CLASS,
     ATTR_ENTITY_ID,
     ATTR_UNIT_OF_MEASUREMENT,
+    EntityCategory,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
@@ -30,21 +31,30 @@ from homeassistant.helpers import (
 from .const import DOMAINS
 from .shown import area_of, energy_sources, may_be_shown
 from .words import (
+    SWITCHES,
+    Place,
     Shape,
     is_battery_level,
+    is_flow,
     is_of_a_room,
     is_of_day,
     is_of_now,
     is_only_a_sign,
     is_pack,
+    is_tank,
     named_kind,
+    object_kind,
     says_inside,
+    says_it_grows,
+    says_it_warns,
+    says_well,
     shape_of,
     words_of,
 )
 
 WATTS = {"W": 1, "kW": 1_000, "MW": 1_000_000}
 ENERGY = ("Wh", "kWh", "MWh")
+LITRES = ("L", "m³", "gal", "ft³")
 NOT_A_TANK = ("battery", "humidity", "moisture", "power_factor")
 # Where the phones of people are, and what those know of them.
 PERSONAL = frozenset({"mobile_app", "icloud", "life360", "owntracks", "google_maps"})
@@ -75,6 +85,8 @@ class Thing:
     area: str | None = None
     words: list[str] = field(default_factory=list)
     shape: Shape = field(default_factory=lambda: shape_of([]))
+    # it has a value now
+    answers: bool = True
 
     @property
     def domain(self) -> str:
@@ -114,16 +126,18 @@ def thing(
 class Proposal:
     """The most useful first, each with what it is for."""
 
-    # id -> SOLAR, BATTERY, GRID, LOAD, WATER, HEAT, TEMPERATURE, ...
+    # id -> SOLAR, BATTERY, GRID, LOAD, WATER, WELL, HEAT, TEMPERATURE, ...
     found: dict[str, str]
     rooms: dict[str, str | None]
     # fits too, but the list would get long
     more: int = 0
+    # of the Energy settings, and without a value now: nobody can say if it fits
+    silent: frozenset[str] = frozenset()
 
     def first(self, most: int) -> Proposal:
         """Only as many as a person can look through."""
         kept = dict(list(self.found.items())[:most])
-        return Proposal(kept, self.rooms, len(self.found) - len(kept))
+        return replace(self, found=kept, more=len(self.found) - len(kept))
 
     def count(self, *kinds: str) -> int:
         """How many of these are in it."""
@@ -136,9 +150,10 @@ class Proposal:
     def without(self, ids: Iterable[str]) -> Proposal:
         """What is left when these are not wanted."""
         left = set(ids)
-        return Proposal(
-            {one: kind for one, kind in self.found.items() if one not in left},
-            self.rooms,
+        return replace(
+            self,
+            found={one: kind for one, kind in self.found.items() if one not in left},
+            silent=self.silent - left,
         )
 
 
@@ -212,32 +227,43 @@ def battery_levels(things: list[Thing]) -> list[Thing]:
     return [one for one in percent if one.role == "BATTERY_LEVEL"] or _once(named)
 
 
-def water(things: list[Thing]) -> list[Thing]:
-    """What is in the tank, else what went through the meter; and the flow."""
+def tanks(things: list[Thing]) -> list[Thing]:
+    """What is in the tank: in litres first, and how full it is."""
     sensors = [one for one in things if one.domain == "sensor"]
-
-    def of(*kinds: str) -> list[Thing]:
-        return [one for one in sensors if one.kind in kinds]
-
-    tanks = of("volume_storage") or [
+    litres = [one for one in sensors if one.kind == "volume_storage"] or [
+        one
+        for one in sensors
+        if one.unit in LITRES and one.kind in (None, "volume") and is_tank(one.words)
+    ]
+    levels = [
         one
         for one in sensors
         if one.unit == "%"
         and one.kind not in NOT_A_TANK
-        and named_kind(one.words) == "WATER"
+        and one not in litres
+        and is_tank(one.words)
     ]
-    meters = [
+    return [*litres, *levels]
+
+
+def water(things: list[Thing]) -> list[Thing]:
+    """What is in the tank, else what went through the meter; and the flow."""
+    sensors = [one for one in things if one.domain == "sensor"]
+    flows = [
         one
         for one in sensors
-        if one.role == "WATER" and one.kind != "volume_flow_rate"
+        # what comes up from the ground is not what the home takes
+        if is_flow(one.unit, one.kind) and not says_well(one.words)
     ]
-    return [*(tanks or meters or of("water")), *of("volume_flow_rate")]
+    meters = [one for one in sensors if one.role == "WATER" and one not in flows]
+    passed = [one for one in sensors if one.kind == "water"]
+    return [*(tanks(things) or meters or passed), *flows]
 
 
 # --- this home ---
 
 
-class _Home:
+class Home:
     """Everything in it that may be proposed."""
 
     def __init__(self, hass: HomeAssistant, sources: list[dict[str, Any]]) -> None:
@@ -250,11 +276,19 @@ class _Home:
         self._named = set(self.said)
         for area in self.areas:
             self._named |= {area.temperature_entity_id, area.humidity_entity_id}
-        self.things = {
-            state.entity_id: self._read(state)
-            for state in hass.states.async_all(DOMAINS)
-            if self._may_be_proposed(state)
-        }
+        fit: list[Thing] = []
+        # what a device says of itself on the side: sometimes the only level of
+        # a tank, or the only word whether a pump runs
+        aside: list[Thing] = []
+        for state in hass.states.async_all(DOMAINS):
+            if self._may_be_proposed(state):
+                fit.append(self._read(state))
+            elif self._is_aside(state):
+                aside.append(self._read(state))
+        self._aside = [one for one in aside if one.answers]
+        # what does not answer is not proposed: it may never have
+        self._silent = [one for one in fit if not one.answers]
+        self.things = {one.id: one for one in fit if one.answers}
         self._plant = self._find_plant()
         self._beside: dict[str | None, list[Thing]] = {}
         for one in self.things.values():
@@ -275,8 +309,6 @@ class _Home:
                 yield level, "BATTERY_LEVEL"
 
     def _may_be_proposed(self, state: State) -> bool:
-        if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            return False
         if not may_be_shown(self._hass, state.entity_id):
             return False
         entry = self._entities.async_get(state.entity_id)
@@ -286,6 +318,17 @@ class _Home:
             return False
         # what the person named themselves is not a detail of a device
         return entry.entity_category is None or state.entity_id in self._named
+
+    def _is_aside(self, state: State) -> bool:
+        entry = self._entities.async_get(state.entity_id)
+        return (
+            entry is not None
+            and entry.entity_category is EntityCategory.DIAGNOSTIC
+            and not entry.hidden_by
+            and entry.platform not in PERSONAL
+            and state.domain in ("sensor", "binary_sensor")
+            and may_be_shown(self._hass, state.entity_id)
+        )
 
     def _read(self, state: State) -> Thing:
         entry = self._entities.async_get(state.entity_id)
@@ -298,33 +341,33 @@ class _Home:
             role=self.said.get(state.entity_id),
             device=entry.device_id if entry else None,
             area=area_of(self._hass, state.entity_id),
+            answers=state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN),
         )
 
     def _find_plant(self) -> set[str]:
         """The devices of the Energy settings, and the ones that belong to them."""
-        first = {
-            device.id: device
+        of = {
+            one.device: device
             for one in self.things.values()
-            if one.role
-            and one.device
-            and (device := self._devices.async_get(one.device))
+            if one.device and (device := self._devices.async_get(one.device))
+        }
+        first = {
+            one.device: of[one.device]
+            for one in self.things.values()
+            if one.role and one.device in of
         }
         makers = {
-            (entry, device.manufacturer)
+            (device.config_entry_id, device.manufacturer)
             for device in first.values()
             if device.manufacturer
-            for entry in device.config_entries
         }
         above = {device.via_device_id for device in first.values()}
         return set(first) | {
-            device.id
-            for device in self._devices.devices.values()
+            one
+            for one, device in of.items()
             if device.via_device_id in first
-            or device.id in above
-            or any(
-                (entry, device.manufacturer) in makers
-                for entry in device.config_entries
-            )
+            or one in above
+            or (device.config_entry_id, device.manufacturer) in makers
         }
 
     def whole(self) -> Iterator[tuple[str, Thing]]:
@@ -339,13 +382,36 @@ class _Home:
             has_battery |= kind == "BATTERY" and bool(found)
             yield from ((kind, one) for one in found or of_day(kind, every))
         yield from (("BATTERY", one) for one in levels)
-        yield from (("WATER", one) for one in water(every))
+        kept = water(every)
+        if not tanks(every):
+            kept = [*tanks(self._aside), *kept]
+        yield from (("WATER", one) for one in kept)
         # and every source that was named, also when something better is known
         for one in every:
             # only the counter of a battery is of no use beside its level
             spare = one.role == "BATTERY" and one.unit in ENERGY and has_battery
             if one.role and not spare:
                 yield one.role.removesuffix("_LEVEL"), one
+
+    def silent(self) -> frozenset[str]:
+        """What the Energy settings name, and does not answer now.
+
+        With the power of the same devices: an inverter that is still starting
+        would be missed without a word. Not what its device says already.
+        """
+        named = [one for one in self._silent if one.role]
+        every = [*self.things.values(), *self._silent]
+        plant = {one.device for one in every if one.role} - {None}
+        has_levels = bool(battery_levels(list(self.things.values())))
+        for device in plant:
+            own = [one for one in self._silent if one.device == device]
+            says = self._beside.get(device, [])
+            for kind in ("SOLAR", "BATTERY", "GRID", "LOAD"):
+                if not live(kind, says):
+                    named += live(kind, own)
+            if not has_levels:
+                named += battery_levels(own)
+        return frozenset(one.id for one in named)
 
     def _unnamed(self, kind: str, found: list[Thing]) -> list[Thing]:
         """The one power of a device the person said is the sun ("Power")."""
@@ -362,6 +428,58 @@ class _Home:
             ]
             more += own if len(own) == 1 else []
         return more
+
+    def objects(self) -> dict[str, list[Thing]]:
+        """Pumps, a grow box, machines and lamps behind a switch, by their kind."""
+        rooms = {area.id: words_of(area.name) for area in self.areas}
+        every = list(self.things.values())
+        growing = {
+            area for area, words in rooms.items() if says_it_grows(words)
+        } | {one.area for one in every if one.area and says_it_grows(one.words)}
+        has_tank = bool(tanks(every) or tanks(self._aside))
+
+        def kinds_of(things: list[Thing]) -> dict[str, list[Thing]]:
+            found: dict[str, list[Thing]] = {}
+            for one in things:
+                place = Place(
+                    tuple(rooms.get(one.area or "", ())),
+                    one.area in growing,
+                    has_tank,
+                )
+                kind = object_kind(one.words, one.domain, one.unit, one.kind, place)
+                # the fan or the heater of a grow box is of use there without a word
+                if not kind and place.grows and one.domain == "switch":
+                    kind = "GROW"
+                if kind and not (kind == "LAMP" and self._has_light(one)):
+                    found.setdefault(kind, []).append(one)
+            return found
+
+        found = kinds_of(every)
+        for kind, things in kinds_of(self._aside).items():
+            # a switch is not yet the word that it runs
+            told = found.setdefault(kind, [])
+            if all(one.domain in SWITCHES for one in told):
+                told.extend(things)
+        for kind in ("WELL", "PUMP"):
+            found.setdefault(kind, []).extend(self._warnings(found.get(kind, [])))
+        return found
+
+    def _has_light(self, one: Thing) -> bool:
+        """The switch of a device that is a light already."""
+        beside = self._beside[one.device] if one.device else []
+        return any(other.domain == "light" for other in beside)
+
+    def _warnings(self, pumps: list[Thing]) -> list[Thing]:
+        """What the same device says of its pressure."""
+        devices = {one.device for one in pumps} - {None}
+        return [
+            one
+            for one in (*self.things.values(), *self._aside)
+            if one.device in devices
+            and one.domain == "binary_sensor"
+            and one not in pumps
+            and says_it_warns(one.words)
+        ]
 
     def in_room(self, area: ar.AreaEntry) -> list[Thing]:
         """Everything that is in this room."""
@@ -456,22 +574,36 @@ def _in_turn(rooms: Iterable[list[Thing]]) -> Iterator[Thing]:
         yield from (one[at] for one in lists if at < len(one))
 
 
+async def look_around(hass: HomeAssistant) -> Home:
+    """Read the home as it is now."""
+    return Home(hass, await energy_sources(hass))
+
+
 async def propose(hass: HomeAssistant) -> Proposal:
     """Look around, and say what is worth seeing."""
-    home = _Home(hass, await energy_sources(hass))
+    home = await look_around(hass)
     air = [home.air(area) for area in home.areas]
+    objects = home.objects()
+
+    def of(*kinds: str) -> Iterator[tuple[str, Thing]]:
+        return ((kind, one) for kind in kinds for one in objects.get(kind, []))
+
     every = home.things.values()
 
     found: dict[str, str] = {}
+    rooms: dict[str, str | None] = {}
     useful_first: Iterable[tuple[str, Thing]] = chain(
         home.whole(),
+        of("WELL", "PUMP"),
         (("TEMPERATURE", warm) for warm, _ in air if warm),
         (
             ("HEAT", one)
             for one in every
             if one.domain in ("climate", "water_heater")
         ),
+        of("HEAT", "GROW_LAMP", "GROW_FAN", "GROW_PUMP", "GROW", "WASHER", "PRINTER"),
         (("LIGHT", one) for one in _in_turn(home.lights(area) for area in home.areas)),
+        (("LAMP", one) for _, one in of("LAMP") if one.area),
         (("HUMIDITY", damp) for _, damp in air if damp),
         (
             ("CONTACT", one)
@@ -481,7 +613,12 @@ async def propose(hass: HomeAssistant) -> Proposal:
     )
     for kind, one in useful_first:
         found.setdefault(one.id, kind)
-    return Proposal(found, {one: home.things[one].area for one in found})
+        rooms.setdefault(one.id, one.area)
+    return Proposal(
+        found,
+        rooms,
+        silent=home.silent(),
+    )
 
 
 def news(hass: HomeAssistant, proposal: Proposal, chosen: Iterable[str]) -> Proposal:

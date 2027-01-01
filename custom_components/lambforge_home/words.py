@@ -41,8 +41,8 @@ KINDS: dict[str, Is] = {
     "GRID": _words("grid mains utility", "мреж електромреж"),
     "LOAD": _words("load loads consumption usage", "товар консум потребл"),
     "WATER": _words(
-        "water tank cistern well",
-        "резервоар вода водн водата водосъдърж цистерн бидон кладен",
+        "water tank cistern well liquid reservoir",
+        "резервоар вода водн водата водосъдърж цистерн бидон кладен течност",
     ),
 }
 _HOUSE = _words("house home household", "дом къщ")
@@ -82,6 +82,10 @@ _PACK = _words(
     "battery pack bms module bat batt", "батери пакет модул акумулатор"
 )
 
+# what watches one battery, also when it says no number
+_WATCHER = _words("bms pack", "пакет")
+_INVERTER = _words("inverter", "инвертор")
+
 # A temperature or a humidity that is not the one of a room.
 _NOT_A_ROOM = _words(
     "cpu gpu chip chipset processor board soc battery inverter heatsink "
@@ -103,6 +107,51 @@ _OF_A_ROOM = _words("inside indoor indoors room", "вътрешн стая")
 # a light that only says that something is on
 _ONLY_A_SIGN = _words(
     "indicator status backlight display screen", "индикатор екран диспле подсветк"
+)
+
+# --- the objects of a house: a pump, a grow box, a washing machine ---
+_GROW = _words(
+    "grow growing growbox growroom growtent tent hps hydroponic hydroponics greenhouse",
+    "парник оранжери гроу разсад хидропон",
+)
+_LAMP = _words(
+    "lamp lamps light lights lighting bulb chandelier sconce spotlight spotlights hps",
+    "ламп осветлен светлин полилей аплик крушк",
+)
+_FAN = _words("fan fans ventilator exhaust extractor", "вентилатор смукател")
+_WATERING = _words("irrigation watering sprinkler drip mister", "полив напоява капков")
+_PUMP = _words("pump pumps", "помп")
+_WELL = _words("well borehole submersible", "сондаж кладен потопяем")
+_BOOST = _words("pressure booster hydrophore pressurizer", "хидрофор налягане напорн")
+# these move no water to drink or to grow with
+_OTHER_PUMP = _words(
+    "heat heating circulation circulating circulator pool drain drainage "
+    "condensate sump sewage solar washing dish aquarium fountain",
+    "отоплен циркулац басейн дренаж канализац аквариум фонтан подов",
+)
+# what only warns, or speaks of the device: on is not that it runs
+_WARNING = _words(
+    "low high fault alarm error problem dry leak firmware update connection "
+    "wifi network signal battery",
+    "ниск висок грешк авари аларм сух теч фърмуер обновяв връзк мреж сигнал батери",
+)
+_WASH = _words("washer washing wash laundry", "перал пране")
+_DISH = _words("dish dishes dishwasher", "съд")
+_PRINT = _words("printer print printing", "принтер печат")
+_STATUS = _words("status state stage cycle running", "статус състоян етап цикъл работи")
+_PROGRESS = _words("progress", "прогрес напредък")
+_REMAINS = _words("remaining left", "остава")
+_HEATING = _words(
+    "heating heater boiler radiator underfloor",
+    "отоплен бойлер радиатор нагревател подгряв",
+)
+_TANK = _words(
+    "tank cistern reservoir level liquid volume",
+    "резервоар цистерн бидон водосъдърж контейнер течност ниво обем",
+)
+_NOT_WATER = _words(
+    "fuel oil gas diesel petrol pellet pellets salt",
+    "горив нафта газ дизел бензин пелет сол",
 )
 
 
@@ -151,11 +200,11 @@ def is_of_day(words: list[str]) -> bool:
 
 
 def is_pack(words: list[str]) -> bool:
-    """One of several batteries, by its number."""
+    """One of several batteries: by its number, or by what watches over it."""
     return any(
         _PACK(word) and _is_number(after)
         for word, after in zip(words, words[1:], strict=False)
-    )
+    ) or (_some(words, _WATCHER) and not _some(words, _INVERTER))
 
 
 def is_of_a_room(words: list[str], room: list[str]) -> bool:
@@ -174,6 +223,104 @@ def says_inside(words: list[str]) -> bool:
 def is_only_a_sign(words: list[str]) -> bool:
     """A light that lights nothing."""
     return _some(words, _ONLY_A_SIGN)
+
+
+def is_tank(words: list[str]) -> bool:
+    """What is in a tank of water, in per cent or in litres."""
+    return (
+        named_kind(words) == "WATER"
+        and _some(words, _TANK)
+        and not _some(words, _NOT_WATER)
+    )
+
+
+def says_it_grows(words: list[str]) -> bool:
+    """A grow box, a tent, a greenhouse: by its room or by its lamp."""
+    return _some(words, _GROW)
+
+
+def says_well(words: list[str]) -> bool:
+    """The water of a well, and not of a tank."""
+    return _some(words, _WELL)
+
+
+def says_it_warns(words: list[str]) -> bool:
+    """Of a pump: its pressure is low, it is dry."""
+    return _some(words, _WARNING) or _some(words, _BOOST)
+
+
+def is_flow(unit: str | None, kind: str | None) -> bool:
+    """Water that runs: litres in a minute."""
+    return kind == "volume_flow_rate" or (not kind and unit in FLOWS)
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """What is around a thing: the same name means another thing elsewhere."""
+
+    # the words of its room
+    room: tuple[str, ...] = ()
+    # something grows in this room
+    grows: bool = False
+    # the home has a tank, so a pump without another word fills it
+    tank: bool = False
+
+
+FLOWS = ("L/min", "L/h", "L/s", "m³/h", "gal/min", "gal/h")
+TIMES = ("s", "min", "h")
+SWITCHES = ("switch", "input_boolean")
+
+
+def object_kind(
+    words: list[str],
+    domain: str,
+    unit: str | None,
+    kind: str | None,
+    place: Place,
+) -> str | None:
+    """What a thing of the house does, which Home Assistant has no word for."""
+
+    def has(*which: Is) -> bool:
+        return any(_some(words, one) for one in which)
+
+    switch = domain in SWITCHES
+    # a plug is on also when what is in it does nothing
+    tells = domain == "binary_sensor" or (domain == "sensor" and not unit)
+    status = tells and (has(_STATUS) or kind == "running")
+    if place.grows or has(_GROW):
+        if (switch or domain == "light") and has(_LAMP):
+            return "GROW_LAMP"
+        if domain == "fan" or (switch and has(_FAN)):
+            return "GROW_FAN"
+        if (switch or domain == "valve") and has(_PUMP, _WATERING):
+            return "GROW_PUMP"
+        if switch:
+            return None
+    if has(_WASH) and not has(_DISH):
+        left = domain == "sensor" and has(_REMAINS)
+        timed = unit in TIMES or kind in ("duration", "timestamp")
+        return "WASHER" if (status or (left and timed)) and not has(_WARNING) else None
+    if has(_PRINT):
+        done = domain == "sensor" and unit == "%" and has(_PROGRESS)
+        return "PRINTER" if (status or done) and not has(_WARNING) else None
+    if domain == "sensor" and is_flow(unit, kind):
+        return "WELL" if has(_WELL) else None
+    if has(_PUMP, _WELL) and not has(_OTHER_PUMP):
+        runs = (switch or status or domain == "binary_sensor") and not has(_WARNING)
+        if not runs or not (has(_PUMP) or switch or status):
+            return None
+        if has(_WELL):
+            return "WELL"
+        return "PUMP" if has(_BOOST) or not place.tank else "WELL"
+    if not switch:
+        return None
+    if has(_HEATING):
+        return "HEAT"
+    if is_only_a_sign(words):
+        return None
+    # the switch on the wall of a hall is called as the hall
+    of_the_room = bool(words) and kind != "outlet" and set(words) <= set(place.room)
+    return "LAMP" if has(_LAMP) or of_the_room else None
 
 
 @dataclass(frozen=True, slots=True)
