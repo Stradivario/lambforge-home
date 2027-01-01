@@ -1,3 +1,5 @@
-# The harness brings the Home Assistant it was made for (2026.10.4).
+# The harness brings the Home Assistant it was made for (2026.10.4). The list
+# is that version's own: a newer library underneath breaks the harness.
 # For another one: pip install "homeassistant==<version>" after it.
+-c https://raw.githubusercontent.com/home-assistant/core/2026.10.4/homeassistant/package_constraints.txt
 pytest-homeassistant-custom-component==0.13.375
