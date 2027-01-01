@@ -289,6 +289,20 @@ logger:
 После [ни пиши](https://github.com/Stradivario/lambforge-home/issues). Моля, не
 слагай кодове или имена и стойности от дома си.
 
+## Направено с Lambforge
+
+Другият край на тази интеграция е приложение, което работи в
+[Lambforge](https://lambforge.com), платформа за приложения и техните сървъри.
+Сайтът, API с живата връзка до дома ти, базата, страницата за вход и агентът зад
+**Подреди с AI** са един проект там. Никой не се грижи за сървър.
+
+Искаш да направиш нещо свое, за дома или за каквото и да е друго?
+[Започни с Lambforge](https://lambforge.com) или виж
+[как работи](https://lambforge.com/docs) (на английски).
+
+Lambforge Home е на [Reactive Solutions](https://reactivum.com). Правим и
+автоматизации по поръчка, с ESP32 и Home Assistant.
+
 ## Лиценз
 
 [Apache 2.0](LICENSE). Home Assistant е проект на Open Home Foundation; името му е

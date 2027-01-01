@@ -300,6 +300,21 @@ python3.14 -m venv .venv
 .venv/bin/python -m pytest -p homeassistant.const
 ```
 
+## Made with Lambforge
+
+The other end of this integration is an app that runs on
+[Lambforge](https://lambforge.com), a platform for apps and their servers. Its
+site, its API with the live connection to your home, its database, the sign-in
+page and the agent behind **Arrange with AI** are all one project there. Nobody
+looks after a server.
+
+Would you like to make something of your own, for a home or for anything else?
+[Start with Lambforge](https://lambforge.com), or read
+[how it works](https://lambforge.com/docs).
+
+Lambforge Home is made by [Reactive Solutions](https://reactivum.com). We also make
+automation to order, with ESP32 and Home Assistant.
+
 ## License
 
 [Apache 2.0](LICENSE). Home Assistant is a project of the Open Home Foundation;
