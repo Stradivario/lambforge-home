@@ -1,0 +1,3 @@
+# The harness brings the Home Assistant it was made for (2026.10.4).
+# For another one: pip install "homeassistant==<version>" after it.
+pytest-homeassistant-custom-component==0.13.375

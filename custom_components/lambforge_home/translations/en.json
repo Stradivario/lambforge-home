@@ -1,0 +1,71 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect this home",
+        "description": "Open your page, choose \"Connect a home\" and type the code it shows. The code works once, for ten minutes.\n\nEnter only a code that you made yourself: whoever made it will see what you choose to show.\n\nNothing is shown until you choose it, and nothing in your home can be changed from the page. This is an unofficial integration.",
+        "data": {
+          "code": "Code",
+          "server": "Server address"
+        },
+        "data_description": {
+          "code": "Eight letters and digits, as ABCD-EFGH",
+          "server": "Leave it as it is, unless you run your own server"
+        }
+      },
+      "reauth_confirm": {
+        "title": "This home was disconnected",
+        "description": "It was disconnected on the page, so nothing is sent any more. To connect it again, make a new code there and type it here. What you chose to show stays as it was.\n\nIf you do not want it connected, delete the integration.",
+        "data": {
+          "code": "Code",
+          "server": "Server address"
+        },
+        "data_description": {
+          "code": "Eight letters and digits, as ABCD-EFGH",
+          "server": "This address will see what you chose to show"
+        }
+      },
+      "reconfigure": {
+        "title": "Connect to another server",
+        "description": "Now it is connected to {server}. Make a new code on the page that should show this home, and type it here with the address of its server.\n\n**Whoever made the code will see, at the address below, everything you have chosen to show.** The choice and how the page looks stay as they are. Until the new server accepts the code, nothing changes.",
+        "data": {
+          "code": "Code",
+          "server": "Server address"
+        },
+        "data_description": {
+          "code": "Eight letters and digits, as ABCD-EFGH",
+          "server": "This address will see what you chose to show"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The server did not answer. Check the address and try again.",
+      "insecure_address": "This address is not encrypted. Use https://, or http:// only for a server inside your home network.",
+      "invalid_address": "This is not an address of a server.",
+      "refused": "{reason}"
+    },
+    "abort": {
+      "reauth_successful": "This home is connected again.",
+      "single_instance_allowed": "This home is connected already.",
+      "reconfigure_successful": "This home is connected with the new code. The page it was on before still lists it, without a connection: disconnect it there."
+    },
+    "create_entry": {
+      "default": "Connected. Nothing is shown yet: open the integration, choose Configure and pick what may be seen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "What may be seen",
+        "description": "Only what you pick here leaves Home Assistant: its name, state and room. Everything else stays, its name too. At most {max}.\n\nLocks, alarms, garage doors, cameras and people can not be picked.",
+        "data": {
+          "entities": "Shown on your page"
+        }
+      }
+    },
+    "error": {
+      "left_out": "These can not be shown: {entities}",
+      "too_many": "Pick {max} at most."
+    }
+  }
+}
