@@ -7,6 +7,7 @@
       ["Tank volume", "sensor", "3200", "L", null, "WATER"],
       ["Pump Relay Switch", "switch", "on", null, null, "WELL"],
       ["Pump Status", "sensor", "running", null, "enum", "WELL"],
+      ["Pump Controller Link", "binary_sensor", "on", null, "connectivity", null],
       ["Pressostat Low Pressure", "binary_sensor", "off", null, "problem", null],
       ["Last Run Duration", "sensor", "12", "min", "duration", null],
       ["Pressure pump flow", "sensor", "0", "L/min", null, "WATER"],

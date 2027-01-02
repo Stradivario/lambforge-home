@@ -43,8 +43,9 @@ MAX_TEXT: Final = 255
 # objects of the house and what was known when it was arranged, and says what a
 # thermostat measures, 5 = may ask once what its things are (ask.py), and says what
 # was submitted of the answer, 6 = tells of more, and says at once what became of
-# what an automation asked to be told. The lower of the two is used.
-PROTOCOL: Final = 6
+# what an automation asked to be told, 7 = says how the last day was (day.py). The
+# lower of the two is used.
+PROTOCOL: Final = 7
 TELL_PROTOCOL: Final = 3
 OBJECTS_PROTOCOL: Final = 4
 ASK_PROTOCOL: Final = 5
@@ -89,7 +90,18 @@ MAX_ASKED_NAME: Final = 100
 MAX_ASKED_DEVICE: Final = 60
 MAX_ASKED_BYTES: Final = 100 * 1024
 
+# The last day (day.py; `DAY_LIMITS` of the server). Minutes:
+DAY_MINUTES: Final = 24 * 60
+DAY_STEP: Final = 5
+# ...and when all of it is too big for one message.
+DAY_COARSER: Final = (10, 15, 30)
+# What changes more often than this is taken every five minutes too.
+DAY_MAX_CHANGES: Final = DAY_MINUTES // DAY_STEP
+DAY_BYTES: Final = 320 * 1024
+
 # Seconds.
+# How long the recorder may be read: the server waits a little longer.
+DAY_WITHIN: Final = 15
 # How long the person waits for the answer: the server gives up before it. And
 # how long the form waits for a connection that is just being made.
 ASKED_WITHIN: Final = 105

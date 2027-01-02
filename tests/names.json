@@ -161,5 +161,26 @@
       ["Phone", 80, "%", "battery", null]
     ],
     "found": []
+  },
+  {
+    "about": "only the strings are measured, and all that the inverters give",
+    "things": [
+      ["Maker-1 PV1 Power", 0, "W", "power", null],
+      ["Maker-1 PV2 Power", 0, "W", "power", null],
+      ["Maker-1 Total Power", 410, "W", "power", null],
+      ["Maker-1 Total Load Power", 1260, "W", "power", null],
+      ["Maker-2 PV1 Power", 0, "W", "power", null],
+      ["Maker-2 PV2 Power", 0, "W", "power", null],
+      ["Maker-2 Total Power", 410, "W", "power", null],
+      ["Maker-2 Total Load Power", 1260, "W", "power", null]
+    ],
+    "found": [
+      "SOLAR: Maker-1 PV1 Power",
+      "SOLAR: Maker-1 PV2 Power",
+      "SOLAR: Maker-2 PV1 Power",
+      "SOLAR: Maker-2 PV2 Power",
+      "LOAD: Maker-1 Total Load Power",
+      "LOAD: Maker-2 Total Load Power"
+    ]
   }
 ]

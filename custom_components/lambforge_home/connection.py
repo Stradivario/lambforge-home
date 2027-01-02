@@ -2,8 +2,8 @@
 
 What the home tells by itself goes through it too (tell.py), and the one question
 what its things are, when the person presses for it (ask.py). The server can say
-four things (`_HANDLERS`), and none of them does anything
-in the home. One hands us a note to keep: how the page of the house looks
+five things (`_HANDLERS`), and none of them does anything
+in the home. One asks how the last day was (day.py). One hands us a note to keep: how the page of the house looks
 (house.py). There is no message that calls a service, and no code here that
 could.
 """
@@ -39,8 +39,9 @@ from .const import (
     TELL_PROTOCOL,
     WATCH_FOR,
 )
+from .day import NoDay, read_day
 from .house import HouseSetup, as_before
-from .shown import Shown, looks_same
+from .shown import Shown, compact, looks_same
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,6 +109,12 @@ _REPORTS = """mutation ($kind: HomeReportKind!, $name: String!, $room: String) {
 }"""
 
 
+# Protocol 7. The answer to DAY, or why there is none.
+_DAY = """mutation ($id: String!, $problem: HomeDayProblem, $day: HomeDayInput) {
+  homeRemembers(id: $id, problem: $problem, day: $day)
+}"""
+
+
 class Revoked(Exception):
     """The owner disconnected this home."""
 
@@ -139,6 +146,9 @@ class Connection:
         self._watched_until = 0.0
         self._changed: set[str] = set()
         self._has_changes = asyncio.Event()
+        # who waits for the last day: the ids of their questions
+        self._wanted: list[str] = []
+        self._is_wanted = asyncio.Event()
         self._beat_heard = asyncio.Event()
         self._ids = count(1)
         self._socket: ClientWebSocketResponse | None = None
@@ -210,6 +220,8 @@ class Connection:
         self._watched_until = 0.0
         self._changed.clear()
         self._has_changes.clear()
+        self._wanted.clear()
+        self._is_wanted.clear()
 
     async def _connect(self) -> None:
         async with asyncio.timeout(ANSWER_WITHIN):
@@ -224,7 +236,10 @@ class Connection:
             self._is_ready.set()
             _LOGGER.info("Connected to the server")
             await self._first_of(
-                self._listen(socket), self._beat(socket), self._tell(socket)
+                self._listen(socket),
+                self._beat(socket),
+                self._tell(socket),
+                self._remember(socket),
             )
 
     @staticmethod
@@ -321,7 +336,8 @@ class Connection:
                     "id": name or str(next(self._ids)),
                     "type": "start",
                     "payload": {"query": query, "variables": variables or {}},
-                }
+                },
+                dumps=compact,
             )
 
     # --- what the server says ---
@@ -368,6 +384,7 @@ class Connection:
                         | {"homeChanged": False}
                         | {"homeKept": False}
                         | {"homeTells": False}
+                        | {"homeRemembers": False}
                     },
                 }:
                     raise Revoked
@@ -420,6 +437,13 @@ class Connection:
             self._note(self._shown.ids)
         self._watched_until = now + WATCH_FOR
 
+    async def _on_day(
+        self, _socket: ClientWebSocketResponse, request: dict[str, Any]
+    ) -> None:
+        # it takes seconds, and the server is heard meanwhile
+        self._wanted.append(request["id"])
+        self._is_wanted.set()
+
     async def _on_revoked(
         self, _socket: ClientWebSocketResponse, _request: dict[str, Any]
     ) -> None:
@@ -438,6 +462,7 @@ class Connection:
         "WATCH": _on_watch,
         "REVOKED": _on_revoked,
         "SETUP": _on_setup,
+        "DAY": _on_day,
     }
 
     # --- what we say ---
@@ -557,3 +582,17 @@ class Connection:
                 ids, climate=self._is_new, hints=self._knows_hints
             )
             await self._start(socket, _CHANGED, {"entities": entities, "gone": gone})
+
+    async def _remember(self, socket: ClientWebSocketResponse) -> None:
+        """Say how the last day was: read once for all who wait, one at a time."""
+        while True:
+            await self._is_wanted.wait()
+            ids, self._wanted = self._wanted, []
+            self._is_wanted.clear()
+            answer: dict[str, Any] = {"problem": None, "day": None}
+            try:
+                answer["day"] = await read_day(self._hass, self._shown)
+            except NoDay as why:
+                answer["problem"] = why.problem
+            for one in ids:
+                await self._start(socket, _DAY, {"id": one, **answer})

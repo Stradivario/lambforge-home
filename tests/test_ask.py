@@ -479,3 +479,117 @@ def test_a_name_leads_nowhere() -> None:
     assert ask.is_plain("Помпа 2 (двор) 3.6 kW")
     assert ask.PARTS
     assert config_flow.ask is ask
+
+
+@pytest.fixture
+def two_inverters(hass: HomeAssistant) -> None:
+    """The strings are measured, and "Total Power" is all that an inverter gives."""
+    for n in (1, 2):
+        for name, state in {
+            "PV1 Power": "0",
+            "PV2 Power": "0",
+            "Total Power": "410",
+            "Total Load Power": "1260",
+            "Total Grid Power": "840",
+            "Battery Power": "460",
+        }.items():
+            _add(
+                hass,
+                f"sensor.maker_{n}_{name.lower().replace(' ', '_')}",
+                f"Maker-{n} {name}",
+                state,
+                "W",
+                "power",
+                device=f"Maker-{n}",
+            )
+
+
+async def test_what_an_inverter_gives_is_not_the_sun(
+    hass: HomeAssistant, two_inverters: None
+) -> None:
+    """With it the sun would shine in the dark, out of the batteries."""
+    asked = await ask.ask_about(hass)
+    assert asked
+    said = await ask.arrange(
+        hass, asked, _answers(asked, maker_2_total_power="SOLAR", maker_1_battery_power="BATTERY")
+    )
+    assert said
+    sun = [one for one, kind in said.proposal.found.items() if kind == "SOLAR"]
+    # both halves of it, also when they say the same
+    assert sun == [
+        "sensor.maker_1_pv1_power",
+        "sensor.maker_1_pv2_power",
+        "sensor.maker_2_pv1_power",
+        "sensor.maker_2_pv2_power",
+    ]
+    assert "sensor.maker_2_total_power" not in said.proposal.found
+    # a word of the sun is enough for the model to be believed
+    better = await ask.arrange(
+        hass, asked, _answers(asked, maker_2_pv1_power="SOLAR")
+    )
+    assert better
+    assert better.hints["sensor.maker_2_pv1_power"]["kind"] == "SOLAR"
+
+
+@pytest.mark.parametrize(
+    ("now", "watts", "is_sun"),
+    [
+        # the home of the tests is in California
+        ("2027-01-02 20:00:00+00:00", "410", True),
+        ("2027-01-02 08:00:00+00:00", "410", False),
+        ("2027-01-02 08:00:00+00:00", "3", True),
+        ("2027-01-02 20:00:00+00:00", "-1350", False),
+    ],
+)
+async def test_nothing_gives_in_the_dark(
+    hass: HomeAssistant, freezer: Any, now: str, watts: str, is_sun: bool
+) -> None:
+    """Where the panels are not measured, what it says tells it."""
+    freezer.move_to(now)
+    _add(hass, "sensor.roof", "Kraftwerk", watts, "W", "power")
+    _add(hass, "sensor.home", "House load", "500", "W", "power")
+    asked = await ask.ask_about(hass)
+    assert asked
+    said = await ask.arrange(hass, asked, _answers(asked, roof="SOLAR", home="LOAD"))
+    assert said
+    assert ("sensor.roof" in said.proposal.found) is is_sun
+
+
+async def test_the_settings_of_a_heat_pump_heat_nothing(hass: HomeAssistant) -> None:
+    """A floor that is switched on does."""
+    _add(hass, "climate.pump", "Heat pump Zone 1", "heat", device="Heat pump")
+    _add(hass, "switch.eco", "Heat pump heating ECO mode", device="Heat pump")
+    _add(hass, "switch.floor", "Floor heating socket", device="Floor")
+    rules = await ask.propose(hass)
+    assert {one for one, kind in rules.found.items() if kind == "HEAT"} == {
+        "climate.pump",
+        "switch.floor",
+    }
+    asked = await ask.ask_about(hass)
+    assert asked
+    numbers = {one: number for number, one in asked.things.items()}
+    said = await ask.arrange(
+        hass,
+        asked,
+        [
+            {"id": numbers[one], "kind": "HEAT", "name": None, "room": None}
+            for one in ("switch.eco", "switch.floor")
+        ],
+    )
+    assert said
+    assert "switch.eco" not in said.proposal.found
+    assert said.proposal.found["switch.floor"] == "HEAT"
+
+
+async def test_a_pump_that_measures_the_flow_gives_the_home(hass: HomeAssistant) -> None:
+    """Beside a tank any other pump fills it."""
+    _add(hass, "sensor.tank", "Tank volume", "315", "L", "volume_storage")
+    for entity_id, name, state, unit, device in (
+        ("sensor.mini_status", "Mini Pump status", "Standby", None, "Mini"),
+        ("sensor.mini_flow", "Mini Flow", "0", "L/min", "Mini"),
+        ("sensor.esp_status", "Controller Pump Status", "Stopped", None, "ESP"),
+    ):
+        _add(hass, entity_id, name, state, unit, device=device)
+    found = (await ask.propose(hass)).found
+    assert found["sensor.mini_status"] == "PUMP"
+    assert found["sensor.esp_status"] == "WELL"

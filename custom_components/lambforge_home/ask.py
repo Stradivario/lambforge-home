@@ -440,7 +440,12 @@ class _Merge:
 
     def _of_the_whole(self, answers: list[Answer]) -> Iterator[Answer]:
         for kind in _WHOLE:
-            own = [one for one in answers if one.kind == kind]
+            own = [
+                one
+                for one in answers
+                if one.kind == kind
+                and not (kind == "SOLAR" and self._home.is_no_sun(one.id))
+            ]
             if not self._is_settled(kind, own):
                 yield from own
 
@@ -461,6 +466,8 @@ class _Merge:
                     continue
                 has.add(place)
             if answer.kind == "LIGHT" and self._is_lit(answer.id):
+                continue
+            if answer.kind == "HEAT" and self._home.is_set_by(answer.id):
                 continue
             yield answer
 

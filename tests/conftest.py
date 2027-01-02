@@ -44,7 +44,7 @@ class FakeServer:
     revoked: bool = False
     beats: bool | None = True
     # None: one of before, that does not know the question
-    protocol: int | None = 6
+    protocol: int | None = 7
     # None: it takes what the home tells, and does not answer
     tells: bool | str | None = True
     # what became of what an automation asked for; None: it does not answer
@@ -81,7 +81,7 @@ class FakeServer:
             if data["type"] == "connection_init":
                 if self.revoked or data["payload"] != {
                     "homeToken": self.token,
-                    "protocol": 6,
+                    "protocol": 7,
                 }:
                     await socket.send_json(
                         {
@@ -106,6 +106,7 @@ class FakeServer:
                     ("known", 4),
                     ("homeAsks", 5),
                     ("homeReports", 6),
+                    ("homeRemembers", 7),
                 )
                 if word in query and (self.protocol or 1) < since
             ]
@@ -132,6 +133,8 @@ class FakeServer:
                 await self.result(data["id"], {"homeAnswer": True})
             elif "homeChanged" in query:
                 await self.result(data["id"], {"homeChanged": True})
+            elif "homeRemembers" in query:
+                await self.result(data["id"], {"homeRemembers": not self.revoked})
             elif "homeKept" in query:
                 await self.result(data["id"], {"homeKept": True})
             elif "homeAsks" in query:

@@ -27,6 +27,8 @@ from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
 )
+from homeassistant.helpers.sun import get_astral_location
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAINS
 from .shown import area_of, energy_sources, may_be_shown
@@ -34,8 +36,10 @@ from .words import (
     SWITCHES,
     Place,
     Shape,
+    is_at_panels,
     is_battery_level,
     is_flow,
+    is_given,
     is_of_a_room,
     is_of_day,
     is_of_now,
@@ -59,6 +63,10 @@ NOT_A_TANK = ("battery", "humidity", "moisture", "power_factor")
 # Where the phones of people are, and what those know of them.
 PERSONAL = frozenset({"mobile_app", "icloud", "life360", "owntracks", "google_maps"})
 CONTACTS = ("door", "window", "opening")
+HEATS = ("climate", "water_heater")
+# Under this the sky gives nothing any more, and a panel no more than this.
+DARK = -6
+NOTHING_MORE = 50
 
 # A source of the Energy settings: what it is, where its power is, its energy.
 SOURCES = {
@@ -289,6 +297,13 @@ class Home:
         # what does not answer is not proposed: it may never have
         self._silent = [one for one in fit if not one.answers]
         self.things = {one.id: one for one in fit if one.answers}
+        self._panels = {
+            one.id
+            for one in fit
+            if one.unit in WATTS and (one.role == "SOLAR" or is_at_panels(one.words))
+        }
+        place, height = get_astral_location(hass)
+        self._dark = place.solar_elevation(dt_util.utcnow(), height) < DARK
         self._plant = self._find_plant()
         self._beside: dict[str | None, list[Thing]] = {}
         for one in self.things.values():
@@ -379,6 +394,8 @@ class Home:
         for kind in ("SOLAR", "BATTERY", "GRID", "LOAD"):
             found = live(kind, near) or live(kind, every)
             found += self._unnamed(kind, found)
+            if kind == "SOLAR":
+                found = [one for one in found if not self.is_no_sun(one.id)]
             has_battery |= kind == "BATTERY" and bool(found)
             yield from ((kind, one) for one in found or of_day(kind, every))
         yield from (("BATTERY", one) for one in levels)
@@ -392,6 +409,48 @@ class Home:
             spare = one.role == "BATTERY" and one.unit in ENERGY and has_battery
             if one.role and not spare:
                 yield one.role.removesuffix("_LEVEL"), one
+
+    def is_no_sun(self, entity_id: str) -> bool:
+        """Can this power not be the one of the panels, whatever it is called.
+
+        The "Total power" of an inverter is all that it gives the home, out of
+        the batteries too, and all that it takes when it fills them. Where the
+        panels are measured themselves it is known by its name or its device;
+        elsewhere by what it says in the dark.
+        """
+        one = self.things.get(entity_id)
+        if one is None or one.unit not in WATTS or one.id in self._panels:
+            return False
+        if named_kind(one.words) != "SOLAR" and (
+            (self._panels and is_given(one.words))
+            or any(other.id in self._panels for other in self._all_beside(one))
+        ):
+            return True
+        watts = one.watts or 0
+        return watts < -NOTHING_MORE or (self._dark and watts > NOTHING_MORE)
+
+    def is_set_by(self, entity_id: str) -> bool:
+        """A switch of a heat pump is a setting of it, and heats nothing."""
+        one = self.things.get(entity_id)
+        return (
+            one is not None
+            and one.domain in SWITCHES
+            and any(other.domain in HEATS for other in self._all_beside(one))
+        )
+
+    def _all_beside(self, one: Thing) -> list[Thing]:
+        """Everything of its device, also what that says on the side."""
+        if not one.device:
+            return []
+        aside = [other for other in self._aside if other.device == one.device]
+        return [*self._beside.get(one.device, []), *aside]
+
+    def _gives_the_home(self, one: Thing) -> bool:
+        """A pump that measures what flows to the home does not fill the tank."""
+        return not says_well(one.words) and any(
+            is_flow(other.unit, other.kind) and not says_well(other.words)
+            for other in self._all_beside(one)
+        )
 
     def silent(self) -> frozenset[str]:
         """What the Energy settings name, and does not answer now.
@@ -450,6 +509,10 @@ class Home:
                 # the fan or the heater of a grow box is of use there without a word
                 if not kind and place.grows and one.domain == "switch":
                     kind = "GROW"
+                if kind == "WELL" and self._gives_the_home(one):
+                    kind = "PUMP"
+                if kind == "HEAT" and self.is_set_by(one.id):
+                    continue
                 if kind and not (kind == "LAMP" and self._has_light(one)):
                     found.setdefault(kind, []).append(one)
             return found
@@ -495,7 +558,7 @@ class Home:
             if one.device in self._plant or not is_of_a_room(one.words, room):
                 return None
             beside = self._beside[one.device] if one.device else []
-            if any(other.domain in ("climate", "water_heater") for other in beside):
+            if any(other.domain in HEATS for other in beside):
                 return 2 if says_inside(one.words) else None
             if any(other.unit in WATTS for other in beside):
                 # a plug or a machine, which says how warm itself is
@@ -599,7 +662,7 @@ async def propose(hass: HomeAssistant) -> Proposal:
         (
             ("HEAT", one)
             for one in every
-            if one.domain in ("climate", "water_heater")
+            if one.domain in HEATS
         ),
         of("HEAT", "GROW_LAMP", "GROW_FAN", "GROW_PUMP", "GROW", "WASHER", "PRINTER"),
         (("LIGHT", one) for one in _in_turn(home.lights(area) for area in home.areas)),

@@ -1,7 +1,7 @@
 {
   "domain": "lambforge_home",
   "name": "Lambforge Home",
-  "after_dependencies": ["energy", "weather"],
+  "after_dependencies": ["energy", "recorder", "weather"],
   "codeowners": ["@Stradivario"],
   "config_flow": true,
   "documentation": "https://github.com/Stradivario/lambforge-home",
@@ -10,5 +10,5 @@
   "issue_tracker": "https://github.com/Stradivario/lambforge-home/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.5.2"
+  "version": "0.6.0"
 }

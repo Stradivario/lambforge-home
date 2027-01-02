@@ -6,7 +6,8 @@ can leave. The one other way out is `ask.py`: once, and only when the person
 presses the button that says so.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+import json
 import logging
 import math
 from typing import Any, Final
@@ -57,7 +58,12 @@ _CLIMATE: Final = {
 }
 
 
-def _cut(value: Any) -> str | None:
+def compact(what: Any) -> str:
+    """Write it as it is sent: without a space after each comma."""
+    return json.dumps(what, separators=(",", ":"))
+
+
+def cut(value: Any) -> str | None:
     """Return a text the server takes, or nothing."""
     return None if value is None else str(value)[:MAX_TEXT]
 
@@ -68,19 +74,30 @@ def _number(value: Any) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _climate(state: State) -> dict[str, Any] | None:
+def measures(domain: str) -> bool:
+    """Does it say more than its state."""
+    return domain in _CLIMATE
+
+
+def climate_of(
+    domain: str, attributes: Mapping[str, Any]
+) -> dict[str, Any] | None:
     """Return what a thermostat and the like say besides their state."""
-    of_kind = _CLIMATE.get(state.domain)
+    of_kind = _CLIMATE.get(domain)
     if of_kind is None:
         return None
     said: dict[str, Any] = {}
     for ours, theirs in of_kind.items():
         value = next(
-            (one for key in theirs if (one := state.attributes.get(key)) is not None),
+            (one for key in theirs if (one := attributes.get(key)) is not None),
             None,
         )
-        said[ours] = _cut(value) if ours == "doing" else _number(value)
+        said[ours] = cut(value) if ours == "doing" else _number(value)
     return said if any(value is not None for value in said.values()) else None
+
+
+def _climate(state: State) -> dict[str, Any] | None:
+    return climate_of(state.domain, state.attributes)
 
 
 def may_be_shown(hass: HomeAssistant, entity_id: str) -> bool:
@@ -208,7 +225,7 @@ class Shown:
             "floors": [
                 {
                     "id": floor.floor_id,
-                    "name": _cut(floor.name),
+                    "name": cut(floor.name),
                     "level": floor.level,
                 }
                 for floor in fr.async_get(self._hass).async_list_floors()
@@ -217,7 +234,7 @@ class Shown:
             "areas": [
                 {
                     "id": area.id,
-                    "name": _cut(area.name),
+                    "name": cut(area.name),
                     "floorId": area.floor_id,
                     # the name of an entity is a name, too: only a chosen one
                     "temperatureId": area.temperature_entity_id
@@ -236,6 +253,14 @@ class Shown:
         """
         entities = {one for one in self.ids if may_be_shown(self._hass, one)}
         return entities, {self._area(one) or "" for one in entities}
+
+    def visible(self) -> list[str]:
+        """Return the chosen things that are there now, in their order."""
+        return [
+            one
+            for one in self.ids
+            if self._hass.states.get(one) and may_be_shown(self._hass, one)
+        ]
 
     def changes(
         self, ids: Iterable[str], *, climate: bool = True, hints: bool = True
@@ -257,11 +282,11 @@ class Shown:
     def _entity(self, state: State, climate: bool, hints: bool) -> dict[str, Any]:
         entity = {
             "id": state.entity_id,
-            "name": _cut(state.name),
+            "name": cut(state.name),
             "areaId": self._area(state.entity_id),
-            "state": _cut(state.state),
-            "unit": _cut(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)),
-            "deviceClass": _cut(state.attributes.get(ATTR_DEVICE_CLASS)),
+            "state": cut(state.state),
+            "unit": cut(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)),
+            "deviceClass": cut(state.attributes.get(ATTR_DEVICE_CLASS)),
             "role": self._roles.get(state.entity_id),
             "changedAt": state.last_changed.isoformat(),
         }

@@ -26,6 +26,18 @@ from now, and where it goes:
 
 ![The same home in the evening: the battery and the grid power it](images/electricity.png)
 
+The same house is also a model: a yard, and every floor from above. Two buttons
+change the view, and a press on a floor or a room takes you there:
+
+<p>
+  <img src="images/yard.png" width="49%" alt="The same home as a model: the yard, with the panels on the roof">
+  <img src="images/floor.png" width="49%" alt="A floor from above in the evening: two rooms with lights on">
+</p>
+
+The line under the house is the last 24 hours. Go back along it, or press play, and
+the whole house shows how it was then. The hours come from the history of your own
+Home Assistant and are not kept by us.
+
 On a phone:
 
 <p>
@@ -35,8 +47,8 @@ On a phone:
 </p>
 
 The homes in the pictures are invented. On the first page of
-[home.lambforge.com](https://home.lambforge.com) there is one to play with, in all
-four seasons, before you make an account or install anything:
+[home.lambforge.com](https://home.lambforge.com) there is one to play with, in both
+views and all four seasons, before you make an account or install anything:
 
 ![The home of the first page on a winter evening](images/demo.png)
 
@@ -246,6 +258,7 @@ again by itself. Without `response_variable` the action fails with the reason.
 | Names, for **Arrange with AI** | see [above](#arrange-with-ai)                                                                                                                                                                                               | once, when you press its button          |
 | Each entity you chose          | its id, name, state, unit, device class, room, time of the last change, and whether the Energy settings name it as the sun, the grid, the battery or the water; what you submitted of the answer of the AI, if you asked it | when your page opens, and then changes   |
 | Their rooms and floors         | id, name, level, and which chosen sensor is the temperature of the room                                                                                                                                                     | when your page opens                     |
+| Their last day                 | what the same entities were in the last 24 hours, from the history your Home Assistant keeps: states, numbers every five minutes, what a thermostat measured                                                                | when somebody looks back on your page    |
 | How you arranged the page      | what you saved there, only for what is chosen now                                                                                                                                                                           | when your page opens, and after you save |
 | What it tells by itself        | the kind, such as "a light was left on"; the names and the room of what it is about, only of what you chose; how full the battery or the tank is                                                                            | when it happens, if you turned it on     |
 | A sign that it is connected    | no word about the home                                                                                                                                                                                                      | every 30 seconds                         |
@@ -270,10 +283,10 @@ any time.
 
 ## No commands
 
-The server can ask this integration for four things, and the whole list is in
+The server can ask this integration for five things, and the whole list is in
 [`connection.py`](custom_components/lambforge_home/connection.py): what you chose
-as it is now, its changes while somebody looks, to keep how the page looks, and to
-stop because you disconnected it. Anything else is refused. None of them calls an
+as it is now, its changes while somebody looks, how it was in the last 24 hours, to
+keep how the page looks, and to stop because you disconnected it. Anything else is refused. None of them calls an
 action of Home Assistant. What the home tells by itself goes the other way, and
 nothing comes back but what became of the message. The one action this integration
 adds, `lambforge_home.tell`, is for your automations: it sends such a message and

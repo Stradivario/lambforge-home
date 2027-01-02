@@ -85,6 +85,12 @@ _PACK = _words(
 # what watches one battery, also when it says no number
 _WATCHER = _words("bms pack", "пакет")
 _INVERTER = _words("inverter", "инвертор")
+# what is measured where the panels come in
+_AT_PANELS = _words("pv mppt string стринг", "photovolt фотоволт")
+# all that an inverter gives, and nothing of what it is made of
+_GIVEN = _words("total output ac", "общ изход")
+# of a sensor of "yes" or "no" that speaks of a machine: not that it is connected
+_OF_MACHINES = (None, "running", "power", "moving")
 
 # A temperature or a humidity that is not the one of a room.
 _NOT_A_ROOM = _words(
@@ -183,6 +189,19 @@ def named_kind(words: list[str]) -> str | None:
     if found[-1] == "LOAD" and not (_some(words, _LOAD_ITSELF) or _is_plain(words)):
         return None
     return found[-1]
+
+
+def is_at_panels(words: list[str]) -> bool:
+    """What the panels give: "PV1 power", and not "PV inverter power"."""
+    return named_kind(words) == "SOLAR" and any(
+        _AT_PANELS(word) and not _INVERTER(after)
+        for word, after in zip(words, [*words[1:], ""], strict=True)
+    )
+
+
+def is_given(words: list[str]) -> bool:
+    """"Total power", "Output power": of what, it does not say."""
+    return named_kind(words) is None and _some(words, _GIVEN)
 
 
 def is_battery_level(words: list[str]) -> bool:
@@ -285,7 +304,8 @@ def object_kind(
 
     switch = domain in SWITCHES
     # a plug is on also when what is in it does nothing
-    tells = domain == "binary_sensor" or (domain == "sensor" and not unit)
+    yes_or_no = domain == "binary_sensor" and kind in _OF_MACHINES
+    tells = yes_or_no or (domain == "sensor" and not unit)
     status = tells and (has(_STATUS) or kind == "running")
     if place.grows or has(_GROW):
         if (switch or domain == "light") and has(_LAMP):
@@ -306,7 +326,7 @@ def object_kind(
     if domain == "sensor" and is_flow(unit, kind):
         return "WELL" if has(_WELL) else None
     if has(_PUMP, _WELL) and not has(_OTHER_PUMP):
-        runs = (switch or status or domain == "binary_sensor") and not has(_WARNING)
+        runs = (switch or status or yes_or_no) and not has(_WARNING)
         if not runs or not (has(_PUMP) or switch or status):
             return None
         if has(_WELL):
