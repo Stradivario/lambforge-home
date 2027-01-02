@@ -128,79 +128,202 @@
       },
       "tell": {
         "title": "Tell me when...",
-        "description": "Each of these is off until you turn it on. It is decided here, in Home Assistant, and comes as a short notification to your phone through {server}. Nothing is named in it except what you chose to show. Neither we nor your page keep it.\n\n**Who is home, what the weather is and whether there is power are only read here, for the rule, and are not sent. But \"everybody left\" says by itself that nobody is home: {server} reads the message while it passes it on, and it shows on the locked screen of your phone.**\n\nTurn notifications on there, too: on your page, Settings, \"Your home tells you\".",
+        "description": "✓ means that it is on. Open one to turn it on or off: it is kept at once, and you come back here.\n\nIt is decided here, in Home Assistant, and comes as a short notification to your phone through {server}. Only what can be told in this home is in the list: a window, a temperature or a tank has to be chosen to show first (Configure, \"What may be seen\").\n\nTurn notifications on there, too: on your page, Settings, \"Your home tells you\".",
+        "menu_options": {
+          "tell_danger": "{danger}Water, smoke or gas",
+          "tell_left": "{left}Everybody left and a light is on",
+          "tell_rain": "{rain}It rains and a window is open",
+          "tell_open": "{open}Something was left open",
+          "tell_cold": "{cold}It is too cold",
+          "tell_warm": "{warm}It is too warm",
+          "tell_grid": "{grid}The power went, or is back",
+          "tell_battery": "{battery}The battery is getting low",
+          "tell_water": "{water}The water is running low",
+          "tell_devices": "{devices}A device needs a battery or is silent",
+          "tell_long": "{long}Something runs for too long",
+          "tell_start": "{start}Something did not start",
+          "tell_hours": "Quiet hours: {hours}",
+          "tell_done": "Done"
+        },
+        "menu_option_descriptions": {
+          "tell_danger": "At once, in the quiet hours too",
+          "tell_left": "Five minutes after the last one left",
+          "tell_rain": "Or a door, or it will rain within the hour",
+          "tell_open": "A window, a door or a fridge",
+          "tell_cold": "In a room, or wherever you say",
+          "tell_warm": "In a room, or in a freezer",
+          "tell_grid": "And how full the battery is, if it is shown",
+          "tell_battery": "The battery of the house",
+          "tell_water": "For a tank that is shown in per cent",
+          "tell_devices": "Of what you chose to show",
+          "tell_long": "A pump, a heater, an iron",
+          "tell_start": "When an automation of yours says so",
+          "tell_hours": "Nothing is told then, except water, smoke and gas",
+          "tell_done": "Everything is kept already"
+        }
+      },
+      "tell_danger": {
+        "title": "Water, smoke or gas",
+        "description": "Tells you at once when there is water where there should be none, smoke or gas, **in the quiet hours too**. It is no alarm system: do not rely on it alone.",
         "data": {
-          "danger": "Water where there should be none, smoke or gas",
-          "left": "Everybody left and a light is on",
-          "rain": "It rains, or will within the hour, and a window or a door is open",
-          "open": "A window, a door or a fridge was left open",
-          "cold": "It is too cold somewhere",
-          "warm": "It is too warm somewhere",
-          "grid": "The power went, and when it is back",
-          "battery": "The battery is getting low",
-          "water": "The water is running low",
-          "devices": "A device needs a new battery, or does not answer",
-          "long": "Something has been running for too long",
-          "start": "An automation of mine says that something did not start",
+          "on": "Tell me",
+          "danger_by": "Sensors for water, smoke and gas"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "danger_by": "They do not have to be on your page. Without a name the message says only what it is"
+        }
+      },
+      "tell_left": {
+        "title": "Everybody left and a light is on",
+        "description": "Tells you five minutes after the last one left, once per leaving.\n\n**The message itself says that nobody is home:** the server reads it while it passes it on, and it shows on the locked screen of your phone. Who is home is read only here and is not sent.",
+        "data": {
+          "on": "Tell me",
+          "left_people": "Who lives here",
+          "left_besides": "Lights that may stay on"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "left_people": "Pick everybody: whoever is not here is not waited for, and the message says that all have left",
+          "left_besides": "They are not told of. All the other lights on your page are"
+        }
+      },
+      "tell_rain": {
+        "title": "It rains and a window is open",
+        "description": "Tells you once per rain, when a window or a door has been open for three minutes and it rains, or will within the hour. The weather is read only here and is not sent.",
+        "data": {
+          "on": "Tell me",
+          "rain_weather": "What says that it rains",
+          "rain_besides": "Windows and doors that may stay open"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "rain_weather": "A weather service with a forecast by the hour, or a rain sensor",
+          "rain_besides": "They are not told of. All the other windows and doors on your page are"
+        }
+      },
+      "tell_open": {
+        "title": "Something was left open",
+        "description": "Tells you once, when a window, a door or a fridge has been open for as long as you say below.",
+        "data": {
+          "on": "Tell me",
+          "open_by": "Windows, doors, fridges",
+          "open_minutes": "Tell me after"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "open_by": "Of what you chose to show"
+        }
+      },
+      "tell_cold": {
+        "title": "It is too cold",
+        "description": "Tells you once, after ten minutes under the degrees below.",
+        "data": {
+          "on": "Tell me",
+          "cold_by": "Where",
+          "cold_limit": "Too cold is under"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "cold_by": "Of what you chose to show"
+        }
+      },
+      "tell_warm": {
+        "title": "It is too warm",
+        "description": "Tells you once, after ten minutes over the degrees below. For a freezer, too.",
+        "data": {
+          "on": "Tell me",
+          "warm_by": "Where",
+          "warm_limit": "Too warm is over"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "warm_by": "Of what you chose to show"
+        }
+      },
+      "tell_grid": {
+        "title": "The power went, or is back",
+        "description": "Tells you when the power went and when it is back, with how full the battery is, if you chose to show it. Whether there is power is read only here and is not sent.",
+        "data": {
+          "on": "Tell me",
+          "grid_by": "What says that there is power"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "grid_by": "Volts of the grid, or a sensor that is off without power. It must go on speaking without power, so a smart plug will not do"
+        }
+      },
+      "tell_battery": {
+        "title": "The battery is getting low",
+        "description": "Tells you once, when the battery of the house falls under the limit below.",
+        "data": {
+          "on": "Tell me",
+          "battery_by": "How full the battery is",
+          "battery_limit": "Tell me under"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "battery_by": "Of what you chose to show. Of several batteries it is the average"
+        }
+      },
+      "tell_water": {
+        "title": "The water is running low",
+        "description": "Tells you once, when the tank falls under the limit below.",
+        "data": {
+          "on": "Tell me",
+          "water_by": "How full the water tank is",
+          "water_limit": "Tell me under"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "water_by": "Of what you chose to show"
+        }
+      },
+      "tell_devices": {
+        "title": "A device needs a battery or is silent",
+        "description": "Tells you when the battery of a device has been under 15% for an hour, or a device has not answered for two hours. It looks at everything that you chose to show.",
+        "data": {
+          "on": "Tell me",
+          "devices_besides": "Devices to leave out"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "devices_besides": "Pick any one thing of the device"
+        }
+      },
+      "tell_long": {
+        "title": "Something runs for too long",
+        "description": "Tells you once, when something has been running for longer than you say below. What should not run for long, only you know: pick it.",
+        "data": {
+          "on": "Tell me",
+          "long_by": "What should not run for long",
+          "long_minutes": "Tell me after"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "long_by": "Of what you chose to show"
+        }
+      },
+      "tell_start": {
+        "title": "Something did not start",
+        "description": "For your own automations: they ask with the action \"Lambforge Home: Tell me\", and hear back whether you were told. Nothing happens without such an automation.",
+        "data": {
+          "on": "Tell me",
+          "start_quiet": "In the quiet hours too"
+        },
+        "data_description": {
+          "on": "Submit takes you back to the list. Turn this off to go back without it"
+        }
+      },
+      "tell_hours": {
+        "title": "Quiet hours",
+        "description": "Nothing is told between these two, except water, smoke and gas. What still holds after that is told then.",
+        "data": {
           "quiet_from": "Quiet from",
           "quiet_to": "Quiet until"
         },
         "data_description": {
-          "danger": "At once, **in the quiet hours too**. A sensor that you did not choose to show is told of without its name",
-          "left": "Five minutes after the last one left, once per leaving. **The message itself says that nobody is home**",
-          "rain": "Once per rain, when something has been open for three minutes",
-          "open": "Once, after the time you set on the next page",
-          "cold": "Once, after ten minutes under the degrees you set on the next page",
-          "warm": "Once, after ten minutes over the degrees you set on the next page. For a freezer, too",
-          "grid": "With how full the battery is, if you chose to show it",
-          "battery": "Once, when it falls under the limit you set on the next page",
-          "water": "Once, when it falls under the limit you set on the next page. For a tank that is shown in per cent",
-          "devices": "Of what you chose to show: under 15% for an hour, or silent for two hours",
-          "long": "Once, after the time you set on the next page: a pump, a heater, an iron",
-          "start": "For your own automations: the action \"Lambforge Home: Tell me\". It says back whether it was told",
-          "quiet_from": "Nothing is told between these two. What still holds after that is told then",
           "quiet_to": "Leave both empty to be told at any time"
-        }
-      },
-      "tell_how": {
-        "title": "Where to look",
-        "description": "Filled in with what looks right here. Who is home, the weather and the power are read only for these rules; they do not have to be on your page and are not sent.",
-        "data": {
-          "danger_by": "Sensors for water, smoke and gas",
-          "left_people": "Who lives here",
-          "left_besides": "Lights that may stay on",
-          "rain_weather": "What says that it rains",
-          "rain_besides": "Windows and doors that may stay open",
-          "open_by": "Windows, doors, fridges",
-          "open_minutes": "Tell me after",
-          "cold_by": "Where",
-          "cold_limit": "Too cold is under",
-          "warm_by": "Where",
-          "warm_limit": "Too warm is over",
-          "grid_by": "What says that there is power",
-          "battery_by": "How full the battery is",
-          "battery_limit": "Tell me under",
-          "water_by": "How full the water tank is",
-          "water_limit": "Tell me under",
-          "devices_besides": "Devices to leave out",
-          "long_by": "What should not run for long",
-          "long_minutes": "Tell me after",
-          "start_quiet": "In the quiet hours too"
-        },
-        "data_description": {
-          "danger_by": "They do not have to be on your page. Without a name the message says only what it is",
-          "left_people": "Pick everybody: whoever is not here is not waited for, and the message says that all have left",
-          "left_besides": "They are not told of. All the other lights on your page are",
-          "rain_weather": "A weather service with a forecast by the hour, or a rain sensor",
-          "rain_besides": "They are not told of. All the other windows and doors on your page are",
-          "open_by": "Of what you chose to show",
-          "cold_by": "Of what you chose to show",
-          "warm_by": "Of what you chose to show",
-          "grid_by": "Volts of the grid, or a sensor that is off without power. It must go on speaking without power, so a smart plug will not do",
-          "battery_by": "Of what you chose to show. Of several batteries it is the average",
-          "water_by": "Of what you chose to show",
-          "devices_besides": "Pick any one thing of the device",
-          "long_by": "Of what you chose to show"
         }
       }
     },
@@ -215,7 +338,7 @@
       "no_lights": "You chose no light to show. Add one first: Configure, \"What may be seen\".",
       "no_openings": "You chose no window and no door to show. Add one first: Configure, \"What may be seen\".",
       "no_percents": "You chose nothing that is shown in per cent. Add it first: Configure, \"What may be seen\".",
-      "pick_one": "Pick at least one, or go back and turn this off.",
+      "pick_one": "Pick at least one, or turn off \"Tell me\" above.",
       "no_tracker": "Home Assistant does not know where these are, they have no phone in it: {people}",
       "ask_failed": "The AI gave no answer that can be used. The names may have been sent once; they are not sent again by themselves.",
       "ask_today": "The AI was asked as often as it may be today. Try again tomorrow. Nothing was passed on to it.",

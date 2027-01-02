@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping
+from functools import partialmethod
 from typing import Any
 
 import probatio
@@ -193,7 +194,7 @@ class LambforgeHomeConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-# What may be told, in the order of the form.
+# What may be told, in the order of the list.
 TELLS = (
     CONF_DANGER,
     CONF_LEFT,
@@ -211,14 +212,16 @@ TELLS = (
 # A server of before protocol 6 knows only these.
 FIRST_TELLS = (CONF_LEFT, CONF_RAIN, CONF_GRID, CONF_BATTERY, CONF_WATER)
 ALARM_KINDS = [kind for kinds in ALARMS.values() for kind in kinds]
+# The switch in the form of each of them.
+ON = "on"
 QUIET_FROM, QUIET_TO = "quiet_from", "quiet_to"
-# What the first form is filled in with: most people sleep then.
+# Until the person says something else: most people sleep then.
 QUIET = {"from": "22:00:00", "to": "07:00:00"}
 LIMIT = 20
 OPEN_MINUTES, LONG_MINUTES = 30, 180
 # In degrees Celsius; asked in the unit of this home.
 COLD, WARM = 15, 30
-# What has to be picked for each that was turned on.
+# What has to be picked for each.
 NEEDED = {
     CONF_LEFT: "left_people",
     CONF_RAIN: "rain_weather",
@@ -231,7 +234,7 @@ NEEDED = {
     CONF_WARM: "warm_by",
     CONF_LONG: "long_by",
 }
-# The numbers of the second form, and what each is when it was emptied.
+# The numbers, and what each is when it was emptied.
 NUMBERS = {
     "battery_limit": LIMIT,
     "water_limit": LIMIT,
@@ -254,9 +257,8 @@ class ChooseFlow(OptionsFlowWithReload):
     # the summary above the list, the same when the form comes back
     _summary: dict[str, str] = {}
     _names: dict[str, str] = {}
-    # what was turned on in the first of the two forms about telling
-    _wanted: tuple[str, ...] = ()
-    _quiet: dict[str, str] = {}
+    # something about telling was kept in this flow
+    _is_told_anew = False
     # the question to the AI, which the person looks at before it is sent
     _asked: ask.Asked | None = None
     _asking: asyncio.Task[None] | None = None
@@ -382,6 +384,9 @@ class ChooseFlow(OptionsFlowWithReload):
         """The window was closed: nobody waits for the answer any more."""
         if self._asking:
             self._asking.cancel()
+        entries = self.hass.config_entries
+        if self._is_told_anew and entries.async_get_entry(self.handler):
+            entries.async_schedule_reload(self.handler)
 
     async def async_step_propose(
         self, user_input: dict[str, Any] | None = None
@@ -477,55 +482,91 @@ class ChooseFlow(OptionsFlowWithReload):
 
     # --- what the home tells by itself ---
 
+    # --- Tell me when... (tell.py) ---
+
+    @property
+    def _told(self) -> dict[str, Any]:
+        """What was turned on, and the quiet hours."""
+        return dict(self.config_entry.options.get(CONF_TELL, {}))
+
     async def async_step_tell(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask what to tell, and when to be quiet."""
-        kept = self.config_entry.options.get(CONF_TELL, {})
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            self._wanted = tuple(one for one in TELLS if user_input.get(one))
-            start, end = user_input.get(QUIET_FROM), user_input.get(QUIET_TO)
-            self._quiet = {"from": start, "to": end} if start and end else {}
-            if bool(start) != bool(end):
-                errors[QUIET_TO if start else QUIET_FROM] = "both_times"
-            errors |= self._missing()
-            if not errors:
-                if self._wanted:
-                    return await self.async_step_tell_how()
-                return self._keep_tell({})
-        quiet = kept.get(CONF_QUIET, {}) if kept else QUIET
-        now = user_input or {
-            **{one: one in kept for one in TELLS},
-            QUIET_FROM: quiet.get("from"),
-            QUIET_TO: quiet.get("to"),
-        }
-        fields: dict[Any, Any] = {
-            **{
-                probatio.Optional(one, default=bool(now.get(one))): BooleanSelector()
-                for one in TELLS
-            },
-            probatio.Optional(QUIET_FROM): TimeSelector(),
-            probatio.Optional(QUIET_TO): TimeSelector(),
-        }
-        return self.async_show_form(
+        """List what can be told here, with a mark on what is turned on.
+
+        Each has a small form of its own, which comes back here. What was turned
+        on before stays in the list also when it can not be told now: the person
+        turns it off.
+        """
+        told, lacks = self._told, self._lacks()
+        asked = [one for one in TELLS if one in told or one not in lacks]
+        hours = self._quiet_hours()
+        return self.async_show_menu(
             step_id="tell",
-            data_schema=self.add_suggested_values_to_schema(
-                probatio.Schema(fields), now
-            ),
-            errors=errors,
-            description_placeholders={"server": self.config_entry.data[CONF_SERVER]},
+            menu_options=[*(f"tell_{one}" for one in asked), "tell_hours", "tell_done"],
+            description_placeholders={
+                "server": self.config_entry.data[CONF_SERVER],
+                "hours": " - ".join(hours[at][:5] for at in hours) or "-",
+                **{one: "\u2713 " if one in told else "" for one in TELLS},
+            },
         )
 
-    def _missing(self) -> dict[str, str]:
-        """Why something of it can not be told here."""
+    def _quiet_hours(self) -> dict[str, str]:
+        told = self._told
+        return told.get(CONF_QUIET, {}) if told else QUIET
+
+    async def async_step_tell_hours(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask when to be quiet."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            start, end = user_input.get(QUIET_FROM), user_input.get(QUIET_TO)
+            if bool(start) == bool(end):
+                quiet = {"from": start, "to": end} if start else {}
+                self._keep_told({**self._told, CONF_QUIET: quiet})
+                return await self.async_step_tell()
+            errors[QUIET_TO if start else QUIET_FROM] = "both_times"
+        quiet = self._quiet_hours()
+        return self.async_show_form(
+            step_id="tell_hours",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {
+                        probatio.Optional(QUIET_FROM): TimeSelector(),
+                        probatio.Optional(QUIET_TO): TimeSelector(),
+                    }
+                ),
+                user_input
+                or {QUIET_FROM: quiet.get("from"), QUIET_TO: quiet.get("to")},
+            ),
+            errors=errors,
+        )
+
+    async def async_step_tell_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Everything is kept already."""
+        return self.async_create_entry(data=dict(self.config_entry.options))
+
+    def _keep_told(self, told: dict[str, Any]) -> None:
+        """Keep it now, here in Home Assistant: the window may be closed any time.
+
+        It begins to count when the window closes (`async_remove`), so the home
+        does not connect anew after every form.
+        """
+        self._is_told_anew = True
+        self.hass.config_entries.async_update_entry(
+            self.config_entry, options={**self.config_entry.options, CONF_TELL: told}
+        )
+
+    def _is_old_server(self) -> bool:
         connection = self._connection
-        if self._wanted and connection and connection.can_tell is False:
-            return {"base": "old_server"}
-        if connection and connection.can_tell_more is False:
-            new = [one for one in self._wanted if one not in FIRST_TELLS]
-            if new:
-                return {one: "old_server" for one in new}
+        return connection is not None and connection.can_tell is False
+
+    def _lacks(self) -> dict[str, str]:
+        """What can not be told here now, and why."""
+        connection = self._connection
         chosen = self._chosen
         degrees = chosen_temperatures(self.hass, chosen)
         percents = guess.percents(self.hass, chosen)
@@ -542,39 +583,68 @@ class ChooseFlow(OptionsFlowWithReload):
             CONF_LONG: ("no_runners", chosen_runners(self.hass, chosen)),
             CONF_START: ("nothing_chosen", chosen),
         }
-        return {
-            one: there[one][0]
-            for one in self._wanted
-            if one in there and not there[one][1]
-        }
+        lacks = {one: why for one, (why, things) in there.items() if not things}
+        if connection and connection.can_tell_more is False:
+            lacks |= {one: "old_server" for one in TELLS if one not in FIRST_TELLS}
+        return lacks
 
-    async def async_step_tell_how(
-        self, user_input: dict[str, Any] | None = None
+    async def _tell_one(
+        self, one: str, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask only what is needed for what was turned on, filled in already."""
+        """Ask about one of them: is it on, and where to look, filled in already."""
         errors: dict[str, str] = {}
+        untold: list[str] = []
         if user_input is not None:
-            errors = {
-                NEEDED[one]: "pick_one"
-                for one in self._wanted
-                if one in NEEDED and not user_input.get(NEEDED[one])
-            }
+            told = self._told
+            if not user_input.get(ON):
+                if told.pop(one, None) is not None:
+                    self._keep_told(told)
+                return await self.async_step_tell()
+            if self._is_old_server():
+                errors[ON] = "old_server"
+            elif why := self._lacks().get(one):
+                errors[ON] = why
+            if one in NEEDED and not user_input.get(NEEDED[one]):
+                errors[NEEDED[one]] = "pick_one"
             untold = self._untold(user_input.get("left_people", []))
             if untold:
                 errors["left_people"] = "no_tracker"
             if not errors:
-                return self._keep_tell(self._tell_of(user_input))
-        else:
-            untold = []
+                self._keep_told(
+                    {
+                        CONF_QUIET: self._quiet_hours(),
+                        **told,
+                        one: self._tell_of(one, user_input),
+                    }
+                )
+                return await self.async_step_tell()
+        fields = {ON: BooleanSelector(), **self._tell_fields(one)}
         return self.async_show_form(
-            step_id="tell_how",
+            step_id=f"tell_{one}",
             data_schema=self.add_suggested_values_to_schema(
-                probatio.Schema(self._tell_fields()),
-                user_input or await self._tell_now(),
+                probatio.Schema(
+                    {probatio.Optional(name): field for name, field in fields.items()}
+                ),
+                # who opens it came to turn it on; nothing counts before they submit
+                user_input or {ON: True, **await self._tell_now(one)},
             ),
             errors=errors,
             description_placeholders={"people": ", ".join(untold)},
         )
+
+    # Home Assistant looks for a step by its name.
+    async_step_tell_danger = partialmethod(_tell_one, CONF_DANGER)
+    async_step_tell_left = partialmethod(_tell_one, CONF_LEFT)
+    async_step_tell_rain = partialmethod(_tell_one, CONF_RAIN)
+    async_step_tell_open = partialmethod(_tell_one, CONF_OPEN)
+    async_step_tell_cold = partialmethod(_tell_one, CONF_COLD)
+    async_step_tell_warm = partialmethod(_tell_one, CONF_WARM)
+    async_step_tell_grid = partialmethod(_tell_one, CONF_GRID)
+    async_step_tell_battery = partialmethod(_tell_one, CONF_BATTERY)
+    async_step_tell_water = partialmethod(_tell_one, CONF_WATER)
+    async_step_tell_devices = partialmethod(_tell_one, CONF_DEVICES)
+    async_step_tell_long = partialmethod(_tell_one, CONF_LONG)
+    async_step_tell_start = partialmethod(_tell_one, CONF_START)
 
     def _untold(self, people: list[str]) -> list[str]:
         """Who has nothing that says where they are."""
@@ -586,7 +656,7 @@ class ChooseFlow(OptionsFlowWithReload):
             and not state.attributes.get("device_trackers")
         ]
 
-    def _tell_fields(self) -> dict[Any, Any]:
+    def _tell_fields(self, one: str) -> dict[str, Any]:
         def entities(*filters: dict[str, Any]) -> EntitySelector:
             return EntitySelector(
                 EntitySelectorConfig(multiple=True, filter=list(filters))
@@ -671,49 +741,43 @@ class ChooseFlow(OptionsFlowWithReload):
             },
             CONF_START: {"start_quiet": BooleanSelector()},
         }
-        return {
-            probatio.Optional(name): selector
-            for one in self._wanted
-            for name, selector in fields[one].items()
-        }
+        return fields[one]
 
-    async def _tell_now(self) -> dict[str, Any]:
+    async def _tell_now(self, one: str) -> dict[str, Any]:
         """What was kept, else what looks right."""
         hass, chosen = self.hass, self._chosen
-        kept = self.config_entry.options.get(CONF_TELL, {})
         now: dict[str, Any] = {}
-        for one in self._wanted:
-            match one, kept.get(one):
-                case "left", None:
-                    now["left_people"] = guess.people(hass)
-                case "rain", None:
-                    now["rain_weather"] = guess.weather(hass)
-                    now["rain_besides"] = await guess.not_of_the_house(
-                        hass, chosen_openings(hass, chosen)
-                    )
-                case "grid", None:
-                    now["grid_by"] = guess.grid(hass)
-                case "battery", None:
-                    now["battery_by"] = await guess.battery_of(hass, chosen)
-                    now["battery_limit"] = LIMIT
-                case "water", None:
-                    now["water_by"] = await guess.water_of(hass, chosen)
-                    now["water_limit"] = LIMIT
-                case "danger", None:
-                    now["danger_by"] = guess.alarms(hass, ALARM_KINDS)
-                case "open", None:
-                    now["open_by"] = chosen_openings(hass, chosen)
-                    now["open_minutes"] = OPEN_MINUTES
-                case "cold" | "warm", None:
-                    now[f"{one}_by"] = guess.of_rooms(
-                        hass, chosen_temperatures(hass, chosen)
-                    )
-                    now[f"{one}_limit"] = self._degrees(one)
-                case "long", None:
-                    # which of them should not run long, only the person knows
-                    now["long_minutes"] = LONG_MINUTES
-                case _, dict() as known:
-                    now |= {f"{one}_{name}": value for name, value in known.items()}
+        match one, self._told.get(one):
+            case "left", None:
+                now["left_people"] = guess.people(hass)
+            case "rain", None:
+                now["rain_weather"] = guess.weather(hass)
+                now["rain_besides"] = await guess.not_of_the_house(
+                    hass, chosen_openings(hass, chosen)
+                )
+            case "grid", None:
+                now["grid_by"] = guess.grid(hass)
+            case "battery", None:
+                now["battery_by"] = await guess.battery_of(hass, chosen)
+                now["battery_limit"] = LIMIT
+            case "water", None:
+                now["water_by"] = await guess.water_of(hass, chosen)
+                now["water_limit"] = LIMIT
+            case "danger", None:
+                now["danger_by"] = guess.alarms(hass, ALARM_KINDS)
+            case "open", None:
+                now["open_by"] = chosen_openings(hass, chosen)
+                now["open_minutes"] = OPEN_MINUTES
+            case "cold" | "warm", None:
+                now[f"{one}_by"] = guess.of_rooms(
+                    hass, chosen_temperatures(hass, chosen)
+                )
+                now[f"{one}_limit"] = self._degrees(one)
+            case "long", None:
+                # which of them should not run long, only the person knows
+                now["long_minutes"] = LONG_MINUTES
+            case _, dict() as known:
+                now |= {f"{one}_{name}": value for name, value in known.items()}
         # what is not chosen any more can not be picked
         for name in (
             "left_besides",
@@ -740,33 +804,23 @@ class ChooseFlow(OptionsFlowWithReload):
             )
         )
 
-    def _tell_of(self, user_input: dict[str, Any]) -> dict[str, Any]:
+    def _tell_of(self, one: str, user_input: dict[str, Any]) -> dict[str, Any]:
         """Return it as tell.py reads it."""
-        told: dict[str, Any] = {}
-        for one in self._wanted:
-            told[one] = {
-                name.removeprefix(f"{one}_"): value
-                for name, value in user_input.items()
-                if name.startswith(f"{one}_")
-            }
-            if one in (CONF_LEFT, CONF_RAIN, CONF_DEVICES):
-                # an emptied field does not come at all
-                told[one].setdefault("besides", [])
-            for name, usual in NUMBERS.items():
-                whose, _, short = name.partition("_")
-                if whose == one:
-                    told[one][short] = round(told[one].get(short, usual))
-            if one in (CONF_COLD, CONF_WARM):
-                told[one].setdefault("limit", self._degrees(one))
+        told = {
+            name.removeprefix(f"{one}_"): value
+            for name, value in user_input.items()
+            if name.startswith(f"{one}_")
+        }
+        if one in (CONF_LEFT, CONF_RAIN, CONF_DEVICES):
+            # an emptied field does not come at all
+            told.setdefault("besides", [])
+        for name, usual in NUMBERS.items():
+            whose, _, short = name.partition("_")
+            if whose == one:
+                told[short] = round(told.get(short, usual))
+        if one in (CONF_COLD, CONF_WARM):
+            told.setdefault("limit", self._degrees(one))
         return told
-
-    def _keep_tell(self, told: dict[str, Any]) -> ConfigFlowResult:
-        """Keep it beside the choice, here in Home Assistant."""
-        data = {**self.config_entry.options}
-        data.pop(CONF_TELL, None)
-        if told:
-            data[CONF_TELL] = {**told, CONF_QUIET: self._quiet}
-        return self.async_create_entry(data=data)
 
     def _form(
         self,

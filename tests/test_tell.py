@@ -481,12 +481,12 @@ async def test_a_server_of_before(
     await _start(hass, server, entry)
     await days.go(10)
     assert _told(server) == []
-    form = await _form(hass, entry)
-    bad = await _send(hass, form, {"grid": True})
-    assert bad["errors"] == {"base": "old_server"}
+    form = await _open(hass, await _form(hass, entry), "grid")
+    bad = await _send(hass, form, _filled(form))
+    assert bad["errors"] == {"on": "old_server"}
     # turning it off is always possible
-    assert (await _send(hass, bad, {"grid": False}))["type"] is FlowResultType.CREATE_ENTRY
-    assert CONF_TELL not in entry.options
+    assert _marked(await _send(hass, bad, {"on": False})) == set()
+    assert "grid" not in entry.options[CONF_TELL]
 
 
 async def test_nothing_is_left_behind(
@@ -659,10 +659,13 @@ async def test_a_server_that_knows_only_the_first_kinds(
     await days.go(5)
     assert [one["kind"] for one in _told(server)] == ["GRID_GONE"]
     assert await _tell(hass, "light.hall") == "old_server"
-    bad = await _send(
-        hass, await _form(hass, entry), {"danger": True, "start": False}
-    )
-    assert bad["errors"] == {"danger": "old_server"}
+    menu = await _form(hass, entry)
+    # what was turned on stays in the list, what is new to the server is not there
+    assert {"danger", "start"} < set(_listed(menu))
+    assert {"cold", "devices"}.isdisjoint(_listed(menu))
+    form = await _open(hass, menu, "danger")
+    bad = await _send(hass, form, _filled(form))
+    assert bad["errors"] == {"on": "old_server"}
 
 
 # --- what an automation asks for ---
@@ -764,6 +767,26 @@ async def _form(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, Any]:
     return await _send(hass, menu, {"next_step_id": "tell"})
 
 
+def _listed(menu: dict[str, Any]) -> list[str]:
+    """What the list offers to be told of."""
+    return [
+        one
+        for option in menu["menu_options"]
+        if (one := option.removeprefix("tell_")) in TELLS
+    ]
+
+
+def _marked(menu: dict[str, Any]) -> set[str]:
+    """What the list shows as turned on."""
+    return {one for one in TELLS if menu["description_placeholders"][one]}
+
+
+async def _open(hass: HomeAssistant, menu: dict[str, Any], one: str) -> dict[str, Any]:
+    form = await _send(hass, menu, {"next_step_id": f"tell_{one}"})
+    assert form["step_id"] == f"tell_{one}"
+    return form
+
+
 def _filled(form: dict[str, Any]) -> dict[str, Any]:
     """What the form is filled in with, as the browser sends it back."""
     return {
@@ -801,46 +824,68 @@ async def test_the_form_in_a_big_home(
     )
     entry.add_to_hass(hass)
 
-    form = await _form(hass, entry)
-    assert _filled(form) == {
-        **dict.fromkeys(TELLS, False),
-        "quiet_from": "22:00:00",
-        "quiet_to": "07:00:00",
-    }
-    everything = dict.fromkeys(("left", "rain", "grid", "battery", "water"), True)
-    half = await _send(hass, form, {**everything, "quiet_from": "22:00:00"})
+    menu = await _form(hass, entry)
+    assert menu["type"] is FlowResultType.MENU
+    assert _marked(menu) == set()
+    assert menu["description_placeholders"]["hours"] == "22:00 - 07:00"
+    hours = await _send(hass, menu, {"next_step_id": "tell_hours"})
+    assert _filled(hours) == {"quiet_from": "22:00:00", "quiet_to": "07:00:00"}
+    half = await _send(hass, hours, {"quiet_from": "22:00:00"})
     assert half["errors"] == {"quiet_to": "both_times"}
-    how = await _send(
-        hass, half, {**everything, "quiet_from": "22:00:00", "quiet_to": "06:30:00"}
+    menu = await _send(
+        hass, half, {"quiet_from": "22:00:00", "quiet_to": "06:30:00"}
     )
-    filled = _filled(how)
-    assert filled == {
-        "left_people": ["person.ana"],
-        "rain_weather": ["weather.by_hour"],
-        "rain_besides": ["binary_sensor.washing_machine_door"],
-        "grid_by": [
-            f"sensor.voltara_{n}_grid_l{phase}_voltage"
-            for n in (1, 2)
-            for phase in (1, 2, 3)
-        ],
-        "battery_by": [f"sensor.voltara_pack_{n}_soc" for n in (1, 2, 3, 4)],
-        "battery_limit": 20,
-        "water_by": ["sensor.water_tank_level"],
-        "water_limit": 20,
-    }
-    assert CONF_TELL not in entry.options
+    assert menu["description_placeholders"]["hours"] == "22:00 - 06:30"
 
+    filled = {
+        "left": {"left_people": ["person.ana"]},
+        "rain": {
+            "rain_weather": ["weather.by_hour"],
+            "rain_besides": ["binary_sensor.washing_machine_door"],
+        },
+        "grid": {
+            "grid_by": [
+                f"sensor.voltara_{n}_grid_l{phase}_voltage"
+                for n in (1, 2)
+                for phase in (1, 2, 3)
+            ]
+        },
+        "battery": {
+            "battery_by": [f"sensor.voltara_pack_{n}_soc" for n in (1, 2, 3, 4)],
+            "battery_limit": 20,
+        },
+        "water": {"water_by": ["sensor.water_tank_level"], "water_limit": 20},
+    }
+    # opened, and left without it
+    form = await _open(hass, menu, "grid")
+    menu = await _send(hass, form, {**_filled(form), "on": False})
+    assert _marked(menu) == set()
+    # what is wrong is said in the form of the one it is about
+    form = await _open(hass, menu, "left")
     bad = await _send(
-        hass,
-        how,
-        {**filled, "left_people": ["person.ana", "person.guest"], "grid_by": []},
+        hass, form, {"on": True, "left_people": ["person.ana", "person.guest"]}
     )
-    assert bad["errors"] == {"left_people": "no_tracker", "grid_by": "pick_one"}
+    assert bad["errors"] == {"left_people": "no_tracker"}
     assert bad["description_placeholders"]["people"] == "Guest"
-    done = await _send(hass, bad, {**filled, "battery_limit": 35.0})
+    menu = await _send(hass, bad, {"on": False})
+    form = await _open(hass, menu, "grid")
+    bad = await _send(hass, form, {"on": True, "grid_by": []})
+    assert bad["errors"] == {"grid_by": "pick_one"}
+    menu = await _send(hass, bad, {"on": False})
+
+    for one, fits in filled.items():
+        form = await _open(hass, menu, one)
+        assert _filled(form) == {"on": True, **fits}
+        menu = await _send(
+            hass, form, {"on": True, **fits, **({"battery_limit": 35.0} if one == "battery" else {})}
+        )
+        # kept at once, and marked
+        assert one in _marked(menu)
+        assert one in entry.options[CONF_TELL]
+    done = await _send(hass, menu, {"next_step_id": "tell_done"})
     assert done["type"] is FlowResultType.CREATE_ENTRY
     told = entry.options[CONF_TELL]
-    assert told["battery"] == {"by": filled["battery_by"], "limit": 35}
+    assert told["battery"] == {"by": filled["battery"]["battery_by"], "limit": 35}
     assert told["left"] == {"people": ["person.ana"], "besides": []}
     assert told["quiet"] == {"from": "22:00:00", "to": "06:30:00"}
     assert entry.options[CONF_ENTITIES] == chosen
@@ -852,40 +897,67 @@ async def test_the_form_in_a_big_home(
     fewer = [one for one in chosen if one != "sensor.voltara_pack_4_soc"]
     await _send(hass, listed, {CONF_ENTITIES: fewer})
     assert entry.options[CONF_TELL] == told
-    form = await _form(hass, entry)
+    menu = await _form(hass, entry)
+    assert _marked(menu) == set(filled)
+    form = await _open(hass, menu, "battery")
     assert _filled(form) == {
-        **dict.fromkeys(TELLS, False),
-        **everything,
-        "quiet_from": "22:00:00",
-        "quiet_to": "06:30:00",
+        "on": True,
+        "battery_by": filled["battery"]["battery_by"][:3],
+        "battery_limit": 35,
     }
-    how = await _send(hass, form, _filled(form))
-    assert _filled(how)["battery_by"] == filled["battery_by"][:3]
-    assert _filled(how)["battery_limit"] == 35
-    await _send(hass, how, _filled(how))
 
-    # and off again
-    await _send(hass, await _form(hass, entry), dict.fromkeys(everything, False))
-    assert CONF_TELL not in entry.options
+    # and off again; the quiet hours stay as they were set
+    menu = await _send(hass, form, {"on": False})
+    for one in set(filled) - {"battery"}:
+        menu = await _send(hass, await _open(hass, menu, one), {"on": False})
+    assert _marked(menu) == set()
+    assert entry.options[CONF_TELL] == {"quiet": told["quiet"]}
+
+
+async def test_it_counts_when_the_window_closes(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry
+) -> None:
+    """Closed with the cross: kept all the same, and the home begins anew once."""
+    await _start(hass, server, entry)
+    before = entry.runtime_data
+    menu = await _form(hass, entry)
+    for one in ("cold", "warm"):
+        form = await _open(hass, menu, one)
+        menu = await _send(hass, form, _filled(form))
+    await hass.async_block_till_done()
+    assert entry.runtime_data is before
+    beats = server.count("homeBeat")
+    hass.config_entries.options.async_abort(menu["flow_id"])
+    await server.until("homeBeat", beats + 1)
+    assert entry.runtime_data is not before
+    assert {"cold", "warm"} < set(entry.options[CONF_TELL])
+    # looked at only: nothing begins anew
+    now = entry.runtime_data
+    menu = await _form(hass, entry)
+    hass.config_entries.options.async_abort(menu["flow_id"])
+    await hass.async_block_till_done()
+    assert entry.runtime_data is now
 
 
 async def test_what_can_not_be_told(
     hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry
 ) -> None:
-    """Without a light, a window or a tank among the chosen it says so."""
+    """Without a light, a window or a tank among the chosen it is not asked about."""
     hass.config_entries.async_update_entry(
         entry, options={CONF_ENTITIES: ["sensor.kitchen_temperature"]}
     )
-    form = await _form(hass, entry)
-    bad = await _send(
-        hass, form, {"left": True, "rain": True, "battery": True, "water": True}
-    )
-    assert bad["errors"] == {
-        "left": "no_lights",
-        "rain": "no_openings",
-        "battery": "no_percents",
-        "water": "no_percents",
-    }
+    menu = await _form(hass, entry)
+    assert _listed(menu) == ["cold", "warm", "grid", "devices", "start"]
+    # turned on before the light was taken out: it stays, to be turned off
+    _put(hass, entry, LEFT)
+    menu = await _form(hass, entry)
+    assert _listed(menu)[0] == "left"
+    form = await _open(hass, menu, "left")
+    bad = await _send(hass, form, _filled(form))
+    assert bad["errors"] == {"on": "no_lights"}
+    menu = await _send(hass, bad, {"on": False})
+    assert "left" not in _listed(menu)
+    assert "left" not in entry.options[CONF_TELL]
 
 
 async def test_the_form_of_the_rest(
@@ -893,36 +965,37 @@ async def test_the_form_of_the_rest(
 ) -> None:
     """Filled in with rooms and not with a boiler; kept as the rules read it."""
     new = ("danger", "open", "cold", "warm", "devices", "long", "start")
-    form = await _form(hass, entry)
-    bad = await _send(hass, form, dict.fromkeys(new, True))
-    assert bad["errors"] == {
-        "danger": "no_alarms",
-        "open": "no_openings",
-    }
+    assert {"danger", "open"}.isdisjoint(_listed(await _form(hass, entry)))
     chosen = [*entry.options[CONF_ENTITIES], "sensor.boiler", "binary_sensor.window"]
     hass.config_entries.async_update_entry(entry, options={CONF_ENTITIES: chosen})
     _is(hass, "sensor.boiler", "60", device_class="temperature", friendly_name="Boiler")
     _is(hass, "binary_sensor.window", "off", device_class="window")
     _is(hass, "binary_sensor.leak", "off", device_class="moisture")
     _is(hass, "binary_sensor.r", "off", device_class="moisture", friendly_name="Rain")
-    how = await _send(hass, await _form(hass, entry), dict.fromkeys(new, True))
-    filled = _filled(how)
-    assert filled == {
-        "danger_by": ["binary_sensor.leak"],
-        "open_by": ["binary_sensor.window"],
-        "open_minutes": 30,
-        "cold_by": ["sensor.kitchen_temperature"],
-        "cold_limit": 15,
-        "warm_by": ["sensor.kitchen_temperature"],
-        "warm_limit": 30,
-        "long_minutes": 180,
+    fits = {
+        "danger": {"danger_by": ["binary_sensor.leak"]},
+        "open": {"open_by": ["binary_sensor.window"], "open_minutes": 30},
+        "cold": {"cold_by": ["sensor.kitchen_temperature"], "cold_limit": 15},
+        "warm": {"warm_by": ["sensor.kitchen_temperature"], "warm_limit": 30},
+        "devices": {},
+        "long": {"long_minutes": 180},
+        "start": {},
     }
-    bad = await _send(hass, how, filled)
-    assert bad["errors"] == {"long_by": "pick_one"}
-    filled |= {"long_by": ["light.hall"], "cold_limit": 7.5, "start_quiet": True}
-    del filled["open_minutes"]
-    done = await _send(hass, bad, filled)
-    assert done["type"] is FlowResultType.CREATE_ENTRY
+    said = {
+        "open": {"open_by": ["binary_sensor.window"]},
+        "cold": {"cold_by": ["sensor.kitchen_temperature"], "cold_limit": 7.5},
+        "long": {"long_by": ["light.hall"], "long_minutes": 180},
+        "start": {"start_quiet": True},
+    }
+    menu = await _form(hass, entry)
+    for one in new:
+        form = await _open(hass, menu, one)
+        assert _filled(form) == {"on": True, **fits[one]}
+        if one == "long":
+            form = await _send(hass, form, _filled(form))
+            assert form["errors"] == {"long_by": "pick_one"}
+        menu = await _send(hass, form, {"on": True, **said.get(one, fits[one])})
+    assert _marked(menu) == set(new)
     told = entry.options[CONF_TELL]
     assert {one: told[one] for one in new} == {
         "danger": {"by": ["binary_sensor.leak"]},
@@ -933,6 +1006,4 @@ async def test_the_form_of_the_rest(
         "long": {"by": ["light.hall"], "minutes": 180},
         "start": {"quiet": True},
     }
-    assert _filled(await _send(hass, await _form(hass, entry), dict.fromkeys(new, True)))[
-        "cold_limit"
-    ] == 7.5
+    assert _filled(await _open(hass, menu, "cold"))["cold_limit"] == 7.5

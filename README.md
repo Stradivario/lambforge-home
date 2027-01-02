@@ -188,8 +188,10 @@ it on, and comes as a notification to your phone:
 It goes by what Home Assistant says a thing is, its device class, so it works with
 any brand.
 
-The form fills in where to look: who lives here, the weather, the volts of the
-grid, the battery and the tank. You set **quiet hours**; what still holds after
+The list has only what can be told in your home, with a mark on what is on. Each
+opens a small form of its own, which fills in where to look: who lives here, the
+weather, the volts of the grid, the battery and the tank. **Submit** keeps it and
+takes you back to the list. You set **quiet hours**; what still holds after
 them is told then. The same kind is told at most once in half an hour, and no more
 than twelve messages a day. Water, smoke and gas are told whatever the hour and
 however much was told.
@@ -218,8 +220,7 @@ where it is about your safety.
 ### From your own automation
 
 An automation can check by itself that something happened, and ask to have you told
-when it did not. Turn on **An automation of mine says that something did not start**
-first.
+when it did not. Turn on **Something did not start** first.
 
 ```yaml
 - action: switch.turn_on
