@@ -140,7 +140,7 @@ Assistant: once, when you press **Send and arrange**.
   not mark is left out when its name says so; look at your names if that matters to
   you
 
-The names go through your server to an AI model. The server keeps neither the question
+The names go through the server to an AI model. The server keeps neither the question
 nor the answer, only that this home asked today, until midnight. The AI service
 behind home.lambforge.com keeps both for up to a day and then deletes them. Whoever
 runs another server can say what theirs does.
@@ -240,9 +240,19 @@ nothing comes back but "received".
 
 ## Another server, or another account
 
-The server is not published, so home.lambforge.com is the one to use. The form takes
-an address in case that changes. It has to begin with
-`https://`; `http://` is accepted only for a server inside your home network.
+Only this integration is open source. The code of the server is not public, so you
+can not run it on a machine of your own. There are two ways to use it:
+
+- **home.lambforge.com**, where anybody can make an account. The form has its address
+  filled in
+- **A copy of your own**, with its own address, its own database and its own people.
+  It is installed from the Marketplace of [Lambforge](https://lambforge.com), in a
+  project of yours: open the project, **Marketplace**, **Home**, **Install**. You see
+  what it costs a month before you install it. Then type the address of your copy in
+  the form of this integration, in place of the one that is there
+
+The address has to begin with `https://`; `http://` is accepted only for a server
+inside your home network.
 
 To move a connected home, open the three dots menu of its entry in
 **Settings** > **Devices & services** > **Lambforge Home** and select
@@ -257,7 +267,9 @@ again. That keeps your choice too.
 
 ## Update and remove
 
-Marketplace offers new versions. After an update restart Home Assistant.
+Marketplace offers new versions. After an update restart Home Assistant, and then
+reload its page in the browser with Ctrl + Shift + R (Cmd + Shift + R on a Mac).
+Without that the browser can go on showing the old texts and the old picture.
 
 To remove it:
 
@@ -272,13 +284,14 @@ It makes no entities, devices or automations.
 
 ## When something is wrong
 
-| You see                          | It means                                                 |
-| -------------------------------- | -------------------------------------------------------- |
-| "The server did not answer"      | check the address, and that Home Assistant has internet  |
-| "This address is not encrypted"  | `http://` to an address outside your home network        |
-| Connected, but the page is empty | nothing is chosen yet: **Configure**, **Propose for me** |
-| The page asks for an update      | arranging needs version 0.2.0 or newer, telling 0.4.0    |
-| No notification comes            | on your page, in settings: **Send me one to try**        |
+| You see                             | It means                                                 |
+| ----------------------------------- | -------------------------------------------------------- |
+| "The server did not answer"         | check the address, and that Home Assistant has internet  |
+| "This address is not encrypted"     | `http://` to an address outside your home network        |
+| Connected, but the page is empty    | nothing is chosen yet: **Configure**, **Propose for me** |
+| The page asks for an update         | arranging needs version 0.2.0 or newer, telling 0.4.0    |
+| A form has no texts after an update | reload the page with Ctrl + Shift + R                    |
+| No notification comes               | on your page, in settings: **Send me one to try**        |
 
 For more, add this to `configuration.yaml` and restart. It logs no codes, tokens,
 names or values:
