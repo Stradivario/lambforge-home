@@ -74,12 +74,19 @@ _TIMES: Final = ("s", "min", "h")
 _NOT_A_LEVEL: Final = ("moisture", "power_factor")
 # What Home Assistant does not mark, and its name gives away.
 _PRIVATE: Final = re.compile(
-    r"\b(?:alarm|burglar|siren|camera|doorbell|lock|unlock|motion|presence|occupan"
-    r"|someone|anyone|nobody|at home|vacation|away|guest"
-    r"|аларм|сирена|камера|ключалк|брава|движени|присъстви|вкъщи|отпуск|гост"
-    r"|schloss|bewegung|anwesen|kamera|urlaub)",
+    # the beginning of a word is enough; the longer ones also inside another word
+    r"alarm|burglar|siren|camera|camara|cámara|caméra|kamera|telecamera|doorbell"
+    r"|cctv|überwach|surveill|videovigil|(?<![bcf])lock(?!down)|motion|presence"
+    r"|présence|presencia|presenza|präsenz|occupan|bewegung|mouvement|movimiento"
+    r"|movimento|anwesen|schloss|serrure|cerradura|serratura|fechadura|türklingel"
+    r"|allarme|аларм|сирена|камера|ключалк|домофон|звънец|видеонабл|движени"
+    r"|присъстви"
+    r"|\b(?:someone|anyone|nobody|at home|vacation|away|urlaub|zam(?:e|ky)k"
+    r"|zámek|брава|вкъщи|отпуск)",
     re.IGNORECASE,
 )
+# Of a thing it says who is here; a guest room is only a room.
+_OF_PEOPLE: Final = re.compile(r"\b(?:guest|гост)", re.IGNORECASE)
 # What opens the way in; a lamp or a thermometer of a garage is none of it.
 _WAY_IN: Final = re.compile(r"garage|\bgates?\b|гараж|\bпорта", re.IGNORECASE)
 _OPENERS: Final = ("binary_sensor", "switch", "valve")
@@ -205,7 +212,7 @@ class _Look:
         device = _device_of(self._hass, state.entity_id)
         named = device.name_by_user or device.name if device else None
         names = f"{state.name} {named or ''}"
-        if _PRIVATE.search(names) or (
+        if _PRIVATE.search(names) or _OF_PEOPLE.search(names) or (
             state.domain in _OPENERS and _WAY_IN.search(names)
         ):
             return False
@@ -296,8 +303,16 @@ class _Look:
 def question_of(hass: HomeAssistant, home: Home) -> Asked | None:
     """Everything that would leave, as it would leave; None = there is nothing."""
     states = _Look(hass, home).best()
-    areas = list(ar.async_get(hass).async_list_areas())[:MAX_AREAS]
-    floors = list(fr.async_get(hass).async_list_floors())[:MAX_FLOORS]
+    areas = [
+        area
+        for area in ar.async_get(hass).async_list_areas()
+        if not _PRIVATE.search(area.name)
+    ][:MAX_AREAS]
+    floors = [
+        floor
+        for floor in fr.async_get(hass).async_list_floors()
+        if not _PRIVATE.search(floor.name)
+    ][:MAX_FLOORS]
     numbers = {area.id: number for number, area in enumerate(areas, 1)}
     places = {floor.floor_id: at for at, floor in enumerate(floors)}
     things: list[dict[str, Any]] = []

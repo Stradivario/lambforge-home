@@ -7,6 +7,7 @@ import pytest
 from custom_components.lambforge_home.rules import (
     HOUR,
     MINUTE,
+    Each,
     Grid,
     LightLeftOn,
     Low,
@@ -193,3 +194,35 @@ def test_a_name_is_one_short_line() -> None:
     assert one_line("Kitchen\n  window\u202e") == "Kitchen window"
     assert one_line("https://example.com") == "https example.com"
     assert one_line("я" * 90) == "я" * 60
+
+
+def test_each_of_several_once_for_every_time() -> None:
+    """A second one is told of too; the first again only after it was over."""
+    day = Day(Each("LEFT_OPEN", 30 * MINUTE, 10 * MINUTE))
+    assert day.goes(29, {"a": True, "b": False}) == []
+    assert day.goes(20, {"a": True, "b": True}) == [News("LEFT_OPEN", ("a",))]
+    assert day.goes(60, {"a": True, "b": True}) == [News("LEFT_OPEN", ("b",))]
+    # closed for a moment: it is the same time
+    assert day.goes(5, {"a": False, "b": True}) == []
+    assert day.goes(60, {"a": True, "b": True}) == []
+    assert day.goes(11, {"a": False, "b": True}) == []
+    assert day.goes(40, {"a": True, "b": True}) == [News("LEFT_OPEN", ("a",))]
+
+
+def test_what_is_not_known_changes_nothing() -> None:
+    """A sensor that was away for an hour is neither over nor longer so."""
+    day = Day(Each("TOO_COLD", 10 * MINUTE, 10 * MINUTE))
+    assert len(day.goes(11, {"a": True})) == 1
+    assert day.goes(60, {"a": None}) == []
+    assert day.goes(30, {"a": True}) == []
+    # taken out of the list, and put back
+    assert day.goes(1, {}) == []
+    assert len(day.goes(11, {"a": True})) == 1
+
+
+def test_a_leak_is_told_at_once_and_after_a_restart_not_again() -> None:
+    """What was told comes back with the rule."""
+    day = Day(Each("LEAK", 0))
+    assert len(day.goes(0.25, {"a": True})) == 1
+    again = Day(Each("LEAK", 0, told=set(day.rule.told)))
+    assert again.goes(60, {"a": True}) == []

@@ -28,6 +28,8 @@ from .const import (
     ASKED_WITHIN,
     BATCH,
     BEAT_EVERY,
+    FIRST_KINDS,
+    MORE_PROTOCOL,
     OBJECTS_PROTOCOL,
     PROTOCOL,
     READY_WITHIN,
@@ -48,6 +50,7 @@ _REVOKED: Final = "HOME_REVOKED"
 _PROTOCOL: Final = "graphql-ws"
 _LARGEST: Final = 64 * 1024
 _DISCONNECTED: Final = {"data": {"homeTells": False}}
+_REPORT_DISCONNECTED: Final = {"data": {"homeReports": "DISCONNECTED"}}
 _REQUESTS_ID: Final = "requests"
 
 _REQUESTS = "subscription { homeRequests { id type } }"
@@ -96,6 +99,12 @@ _ASKS = """mutation ($question: ArrangeQuestionInput) {
   homeAsks(question: $question) {
     offered problem things { id kind name room turned }
   }
+}"""
+
+
+# Protocol 6. An automation of the person asked that something is told.
+_REPORTS = """mutation ($kind: HomeReportKind!, $name: String!, $room: String) {
+  homeReports(kind: $kind, name: $name, room: $room)
 }"""
 
 
@@ -332,6 +341,10 @@ class Connection:
                     raise Lost
                 case {"type": "data", "payload": {"data": {"homeBeat": True}}}:
                     self._beat_heard.set()
+                case {"type": "data", "payload": payload} if (
+                    payload == _REPORT_DISCONNECTED
+                ):
+                    raise Revoked
                 case {
                     "type": "data" | "error",
                     "id": str(name),
@@ -434,6 +447,11 @@ class Connection:
         """Does the server take what a home tells; None = we do not know now."""
         return self._protocol >= TELL_PROTOCOL if self.connected else None
 
+    @property
+    def can_tell_more(self) -> bool | None:
+        """Does it know what came with protocol 6; None = we do not know now."""
+        return self._protocol >= MORE_PROTOCOL if self.connected else None
+
     async def tell(self, news: dict[str, Any]) -> bool:
         """Tell the owner something. False: try again, it did not get there.
 
@@ -441,6 +459,8 @@ class Connection:
         """
         socket = self._socket
         if socket is None or not self.can_tell:
+            return False
+        if news["kind"] not in FIRST_KINDS and not self.can_tell_more:
             return False
         name = str(next(self._ids))
         answer = self._told[name] = self._hass.loop.create_future()
@@ -467,23 +487,42 @@ class Connection:
 
         Called from one place: after the person confirmed what is sent.
         """
+        if not self._offers_to_ask:
+            return None
+        match await self._answer_to(_ASKS, {"question": question}, ASKED_WITHIN):
+            case {"data": {"homeAsks": dict(answer)}}:
+                return answer
+        return None
+
+    async def report(self, kind: str, name: str, room: str | None) -> str | None:
+        """Tell what an automation asked for, once: what became of it.
+
+        None = there was no answer. It is not said again by us: whoever asked
+        knows what to do instead.
+        """
+        said = {"kind": kind, "name": name, "room": room}
+        match await self._answer_to(_REPORTS, said, ANSWER_WITHIN):
+            case {"data": {"homeReports": str(result)}}:
+                return result
+        return None
+
+    async def _answer_to(
+        self, query: str, variables: dict[str, Any], within: float
+    ) -> Any:
+        """Say something and wait for what is said to it; None = nothing was."""
         socket = self._socket
-        if socket is None or not self._offers_to_ask:
+        if socket is None:
             return None
         name = str(next(self._ids))
         asked = self._asked[name] = self._hass.loop.create_future()
         try:
-            await self._start(socket, _ASKS, {"question": question}, name=name)
-            async with asyncio.timeout(ASKED_WITHIN):
-                payload = await asked
+            await self._start(socket, query, variables, name=name)
+            async with asyncio.timeout(within):
+                return await asked
         except (ClientError, TimeoutError, OSError):
             return None
         finally:
             del self._asked[name]
-        match payload:
-            case {"data": {"homeAsks": dict(answer)}}:
-                return answer
-        return None
 
     async def _beat(self, socket: ClientWebSocketResponse) -> None:
         while True:

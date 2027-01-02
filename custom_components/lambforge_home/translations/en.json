@@ -79,12 +79,12 @@
         "menu_option_descriptions": {
           "choose": "The things that are shown on your page",
           "ask": "An AI model says what each thing is, also when its name does not. First you see what is sent",
-          "tell": "Your home tells you by itself: a light is left on, it rains through an open window, the power went"
+          "tell": "Your home tells you by itself: water on the floor, a light left on, a window open in the rain, the power went"
         }
       },
       "ask": {
         "title": "Arrange with AI",
-        "description": "**Nothing has been sent yet.** When you press the button, the names of {count} things that could be on your page are sent once, with the names of their devices, rooms and floors, and with their kind and unit, through {server} to an AI model. It proposes what each one is and where it belongs.\n\n**Not sent:** what they say or measure, whether they are on or off, and nothing that is, or is named as, a lock, an alarm, a garage door, a camera, motion, a person or where somebody is.\n\nThis is the one time that something you did not choose leaves Home Assistant. {server} does not keep it. The AI service it uses keeps the question and the answer for up to a day, unless whoever runs {server} set it otherwise.\n\nYou see the proposal before anything of it is used.",
+        "description": "**Nothing has been sent yet.** When you press the button, the names of {count} things that could be on your page are sent once, with the names of their devices, rooms and floors, and with their kind and unit, through {server} to an AI model. It proposes what each one is and where it belongs.\n\n**Not sent:** what they say or measure, whether they are on or off, and nothing that is a lock, an alarm, a garage door, a camera, motion, a person or where somebody is, **as far as its kind or its name tells**: a switch that is called \"Relay 3\" is sent as \"Relay 3\".\n\nThis is the one time that something you did not choose leaves Home Assistant. {server} does not keep it. The AI service it uses keeps the question and the answer for up to a day, unless whoever runs {server} set it otherwise.\n\nYou see the proposal before anything of it is used.",
         "submit": "Send and arrange"
       },
       "arranged": {
@@ -130,20 +130,34 @@
         "title": "Tell me when...",
         "description": "Each of these is off until you turn it on. It is decided here, in Home Assistant, and comes as a short notification to your phone through {server}. Nothing is named in it except what you chose to show. Neither we nor your page keep it.\n\n**Who is home, what the weather is and whether there is power are only read here, for the rule, and are not sent. But \"everybody left\" says by itself that nobody is home: {server} reads the message while it passes it on, and it shows on the locked screen of your phone.**\n\nTurn notifications on there, too: on your page, Settings, \"Your home tells you\".",
         "data": {
+          "danger": "Water where there should be none, smoke or gas",
           "left": "Everybody left and a light is on",
           "rain": "It rains, or will within the hour, and a window or a door is open",
+          "open": "A window, a door or a fridge was left open",
+          "cold": "It is too cold somewhere",
+          "warm": "It is too warm somewhere",
           "grid": "The power went, and when it is back",
           "battery": "The battery is getting low",
           "water": "The water is running low",
+          "devices": "A device needs a new battery, or does not answer",
+          "long": "Something has been running for too long",
+          "start": "An automation of mine says that something did not start",
           "quiet_from": "Quiet from",
           "quiet_to": "Quiet until"
         },
         "data_description": {
+          "danger": "At once, **in the quiet hours too**. A sensor that you did not choose to show is told of without its name",
           "left": "Five minutes after the last one left, once per leaving. **The message itself says that nobody is home**",
           "rain": "Once per rain, when something has been open for three minutes",
+          "open": "Once, after the time you set on the next page",
+          "cold": "Once, after ten minutes under the degrees you set on the next page",
+          "warm": "Once, after ten minutes over the degrees you set on the next page. For a freezer, too",
           "grid": "With how full the battery is, if you chose to show it",
           "battery": "Once, when it falls under the limit you set on the next page",
           "water": "Once, when it falls under the limit you set on the next page. For a tank that is shown in per cent",
+          "devices": "Of what you chose to show: under 15% for an hour, or silent for two hours",
+          "long": "Once, after the time you set on the next page: a pump, a heater, an iron",
+          "start": "For your own automations: the action \"Lambforge Home: Tell me\". It says back whether it was told",
           "quiet_from": "Nothing is told between these two. What still holds after that is told then",
           "quiet_to": "Leave both empty to be told at any time"
         }
@@ -152,24 +166,41 @@
         "title": "Where to look",
         "description": "Filled in with what looks right here. Who is home, the weather and the power are read only for these rules; they do not have to be on your page and are not sent.",
         "data": {
+          "danger_by": "Sensors for water, smoke and gas",
           "left_people": "Who lives here",
           "left_besides": "Lights that may stay on",
           "rain_weather": "What says that it rains",
           "rain_besides": "Windows and doors that may stay open",
+          "open_by": "Windows, doors, fridges",
+          "open_minutes": "Tell me after",
+          "cold_by": "Where",
+          "cold_limit": "Too cold is under",
+          "warm_by": "Where",
+          "warm_limit": "Too warm is over",
           "grid_by": "What says that there is power",
           "battery_by": "How full the battery is",
           "battery_limit": "Tell me under",
           "water_by": "How full the water tank is",
-          "water_limit": "Tell me under"
+          "water_limit": "Tell me under",
+          "devices_besides": "Devices to leave out",
+          "long_by": "What should not run for long",
+          "long_minutes": "Tell me after",
+          "start_quiet": "In the quiet hours too"
         },
         "data_description": {
+          "danger_by": "They do not have to be on your page. Without a name the message says only what it is",
           "left_people": "Pick everybody: whoever is not here is not waited for, and the message says that all have left",
           "left_besides": "They are not told of. All the other lights on your page are",
           "rain_weather": "A weather service with a forecast by the hour, or a rain sensor",
           "rain_besides": "They are not told of. All the other windows and doors on your page are",
+          "open_by": "Of what you chose to show",
+          "cold_by": "Of what you chose to show",
+          "warm_by": "Of what you chose to show",
           "grid_by": "Volts of the grid, or a sensor that is off without power. It must go on speaking without power, so a smart plug will not do",
           "battery_by": "Of what you chose to show. Of several batteries it is the average",
-          "water_by": "Of what you chose to show"
+          "water_by": "Of what you chose to show",
+          "devices_besides": "Pick any one thing of the device",
+          "long_by": "Of what you chose to show"
         }
       }
     },
@@ -187,10 +218,63 @@
       "pick_one": "Pick at least one, or go back and turn this off.",
       "no_tracker": "Home Assistant does not know where these are, they have no phone in it: {people}",
       "ask_failed": "The AI gave no answer that can be used. The names may have been sent once; they are not sent again by themselves.",
-      "ask_today": "The AI was asked as often as it may be today. Try again tomorrow. Nothing was passed on to it."
+      "ask_today": "The AI was asked as often as it may be today. Try again tomorrow. Nothing was passed on to it.",
+      "no_alarms": "There is no sensor for water, smoke or gas in this Home Assistant.",
+      "no_degrees": "You chose no temperature to show. Add one first: Configure, \"What may be seen\".",
+      "no_runners": "You chose nothing that is switched on and off. Add it first: Configure, \"What may be seen\".",
+      "nothing_chosen": "You chose nothing to show yet. Do it first: Configure, \"What may be seen\"."
     },
     "progress": {
       "asking": "The AI is looking at the names. It usually takes under a minute, and at most two."
+    }
+  },
+  "services": {
+    "tell": {
+      "name": "Tell me",
+      "description": "Tells you, on your phone, what an automation of yours has noticed. It changes nothing in your home. Turn it on first: Configure, \"Tell me when...\".",
+      "fields": {
+        "kind": {
+          "name": "What",
+          "description": "What is to be told."
+        },
+        "entity_id": {
+          "name": "About",
+          "description": "One thing that you chose to show."
+        }
+      }
+    }
+  },
+  "selector": {
+    "kind": {
+      "options": {
+        "did_not_start": "It did not start"
+      }
+    }
+  },
+  "exceptions": {
+    "not_turned_on": {
+      "message": "It was not told: it is turned off. Turn it on in Configure, \"Tell me when...\", or in your profile on the page."
+    },
+    "not_chosen": {
+      "message": "It was not told: this thing is not among those you chose to show."
+    },
+    "quiet": {
+      "message": "It was not told: these are your quiet hours."
+    },
+    "too_soon": {
+      "message": "It was not told: one of this kind was told less than half an hour ago."
+    },
+    "too_many": {
+      "message": "It was not told: enough was told for today."
+    },
+    "no_answer": {
+      "message": "It was not told: there is no connection, or the server did not answer."
+    },
+    "no_device": {
+      "message": "It was not told: notifications are not turned on on any device."
+    },
+    "old_server": {
+      "message": "It was not told: the server does not know this yet."
     }
   }
 }

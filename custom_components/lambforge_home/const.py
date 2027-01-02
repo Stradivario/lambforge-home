@@ -24,6 +24,14 @@ CONF_GRID: Final = "grid"
 CONF_BATTERY: Final = "battery"
 CONF_WATER: Final = "water"
 CONF_QUIET: Final = "quiet"
+CONF_DANGER: Final = "danger"
+CONF_OPEN: Final = "open"
+CONF_COLD: Final = "cold"
+CONF_WARM: Final = "warm"
+CONF_DEVICES: Final = "devices"
+CONF_LONG: Final = "long"
+# What an automation of the person may ask to be told (action.py).
+CONF_START: Final = "start"
 
 # The server takes no more.
 MAX_ENTITIES: Final = 300
@@ -34,11 +42,13 @@ MAX_TEXT: Final = 255
 # What we speak: 2 = keeps how the page looks, 3 = tells by itself, 4 = keeps the
 # objects of the house and what was known when it was arranged, and says what a
 # thermostat measures, 5 = may ask once what its things are (ask.py), and says what
-# was submitted of the answer. The lower of the two is used.
-PROTOCOL: Final = 5
+# was submitted of the answer, 6 = tells of more, and says at once what became of
+# what an automation asked to be told. The lower of the two is used.
+PROTOCOL: Final = 6
 TELL_PROTOCOL: Final = 3
 OBJECTS_PROTOCOL: Final = 4
 ASK_PROTOCOL: Final = 5
+MORE_PROTOCOL: Final = 6
 
 # A proposal a person can look through.
 MAX_PROPOSED: Final = 60
@@ -55,6 +65,23 @@ MAX_NAMES: Final = 10
 MAX_NAME: Final = 60
 # The server would take a few more; what it makes of its own is among them.
 MAX_TOLD_A_DAY: Final = 12
+
+# What a server of before protocol 6 knows; it refuses every other kind.
+FIRST_KINDS: Final = frozenset(
+    {
+        "LIGHT_LEFT_ON",
+        "RAIN_OPEN",
+        "RAIN_SOON",
+        "GRID_GONE",
+        "GRID_BACK",
+        "BATTERY_LOW",
+        "WATER_LOW",
+    }
+)
+# Another room with water or smoke is told of sooner than anything else.
+DANGER_AGAIN: Final = 5 * 60
+# Told in the quiet hours too, and however much was told today.
+DANGERS: Final = frozenset({"LEAK", "SMOKE", "GAS"})
 
 # What is asked about at once (the server takes no more).
 MAX_ASKED: Final = 300

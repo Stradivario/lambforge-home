@@ -1,0 +1,15 @@
+tell:
+  fields:
+    kind:
+      required: true
+      example: did_not_start
+      selector:
+        select:
+          translation_key: kind
+          options:
+            - did_not_start
+    entity_id:
+      required: true
+      example: switch.your_pump
+      selector:
+        entity:

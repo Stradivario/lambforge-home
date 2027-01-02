@@ -24,6 +24,7 @@ from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
     entity_registry as er,
+    floor_registry as fr,
 )
 
 from .big_home import Device
@@ -41,6 +42,15 @@ PRIVATE = (
     "Ana phone battery",
     "Pool camera led",
     "Hidden relay",
+    "Türschloss Flur",
+    "Videoüberwachung Hof",
+    "Serrure entrée",
+    "Cerradura principal",
+    "Präsenzmelder",
+    "Détecteur de mouvement",
+    "Домофон вход",
+    "Camera room",
+    "Motion floor",
 )
 
 
@@ -118,6 +128,12 @@ def borehole(hass: HomeAssistant) -> None:
     _add(hass, "binary_sensor.ana", PRIVATE[5])
     _add(hass, "sensor.ana", PRIVATE[6], "50", "%", "battery", platform="mobile_app")
     _add(hass, "switch.led", PRIVATE[7])
+    for number, name in enumerate(PRIVATE[9:16]):
+        _add(hass, f"switch.private_{number}", name)
+    hidden_floor = fr.async_get(hass).async_create(PRIVATE[17])
+    ar.async_get(hass).async_create(PRIVATE[16], floor_id=hidden_floor.floor_id)
+    ar.async_get(hass).async_create("Guest room")
+    ar.async_get(hass).async_create("Clock tower")
     _add(
         hass,
         "switch.hidden",
@@ -176,7 +192,7 @@ async def test_it_is_offered_only_by_a_server_that_can(
     assert server.count("homeAsks") == 1
     # and with one that does not answer at all it does not wait for ever
     server.answers = {}
-    paired.runtime_data._went()  # noqa: SLF001
+    paired.runtime_data.connection._went()  # noqa: SLF001
     menu = await hass.config_entries.options.async_init(paired.entry_id)
     assert menu["menu_options"] == ["propose", "choose"]
 
@@ -210,6 +226,8 @@ async def test_nothing_leaves_before_the_press(
         *("id", "name", "device", "domain", "deviceClass", "unit", "room", "role")
     }
     sent = "".join(server.received)
+    # a room in which guests sleep is only a room; a clock is not a lock
+    assert {"Guest room", "Clock tower"} <= {one["name"] for one in question["rooms"]}
     for private in (*PRIVATE, "switch.relay_1", "21.4", '"71"', "sensor.level"):
         assert private not in sent
 

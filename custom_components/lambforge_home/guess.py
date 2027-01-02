@@ -13,9 +13,11 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import area_registry as ar
 
 from .propose import Thing, battery_levels, look_around, water
-from .words import is_of_now, named_kind, words_of
+from .shown import area_of
+from .words import is_of_a_room, is_of_now, named_kind, words_of
 
 # What says that there is power, besides volts.
 POWER_KINDS = ("power", "plug", "connectivity")
@@ -109,3 +111,27 @@ async def not_of_the_house(hass: HomeAssistant, openings: list[str]) -> list[str
         and one in home.things
         and not home.is_of_the_house(home.things[one])
     ]
+
+
+def alarms(hass: HomeAssistant, kinds: Iterable[str]) -> list[str]:
+    """Everything here that says "water", "smoke" or "gas"."""
+    kinds = set(kinds)
+    return sorted(
+        state.entity_id
+        for state in hass.states.async_all("binary_sensor")
+        if state.attributes.get(ATTR_DEVICE_CLASS) in kinds
+        and "rain" not in _name(state)
+        and not any(word.startswith("дъжд") for word in _name(state))
+    )
+
+
+def of_rooms(hass: HomeAssistant, temperatures: Iterable[str]) -> list[str]:
+    """How warm a room is: not a fridge, a boiler or the garden."""
+    areas = ar.async_get(hass)
+    found = []
+    for one in temperatures:
+        area = areas.async_get_area(area_of(hass, one) or "")
+        state = hass.states.get(one)
+        if area and state and is_of_a_room(_name(state), words_of(area.name)):
+            found.append(one)
+    return found

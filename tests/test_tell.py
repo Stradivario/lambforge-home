@@ -8,6 +8,7 @@ from typing import Any
 
 from freezegun import api as freezegun_api
 from freezegun.api import FrozenDateTimeFactory
+import probatio
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -15,6 +16,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.lambforge_home import connection as connection_module
+from custom_components.lambforge_home.config_flow import TELLS
 from custom_components.lambforge_home.const import (
     CONF_ENTITIES,
     CONF_TELL,
@@ -26,7 +28,12 @@ from custom_components.lambforge_home.tell import Teller
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -506,6 +513,245 @@ async def test_nothing_is_left_behind(
     assert kept not in hass_storage
 
 
+# --- more that any home can tell of (protocol 6) ---
+
+
+async def test_water_on_the_floor(
+    hass: HomeAssistant,
+    server: FakeServer,
+    entry: MockConfigEntry,
+    days: Days,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """At once and at night; named only when it was chosen."""
+    freezer.move_to("2027-01-01 23:00:00+00:00")
+    _put(
+        hass,
+        entry,
+        {
+            "danger": {"by": ["binary_sensor.leak", "binary_sensor.covert_smoke"]},
+            "quiet": NIGHT,
+        },
+        "binary_sensor.leak",
+    )
+    leak = {"device_class": "moisture", "friendly_name": "Under the sink"}
+    smoke = {"device_class": "smoke", "friendly_name": "Covert cellar"}
+    _is(hass, "binary_sensor.leak", "off", **leak)
+    _is(hass, "binary_sensor.covert_smoke", "off", **smoke)
+    await _start(hass, server, entry)
+    await days.go(5)
+    assert _told(server) == []
+    _is(hass, "binary_sensor.leak", "on", **leak)
+    _is(hass, "binary_sensor.covert_smoke", "on", **smoke)
+    await days.go(0.25)
+    assert _told(server) == [
+        {"kind": "LEAK", "names": ["Under the sink"], "number": None, "room": None},
+        {"kind": "SMOKE", "names": [], "number": None, "room": None},
+    ]
+    await days.go(120)
+    assert len(_told(server)) == 2
+    assert "covert" not in "".join(server.received).lower()
+
+
+async def test_open_cold_warm_and_long(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """Each after its time, only of what is chosen, in the degrees of the home."""
+    temperature = {"device_class": "temperature", "unit_of_measurement": "°F"}
+    _put(
+        hass,
+        entry,
+        {
+            "open": {"by": ["binary_sensor.fridge", "binary_sensor.covert"], "minutes": 5},
+            "cold": {"by": ["sensor.cellar", "sensor.covert"], "limit": 15},
+            "warm": {"by": ["sensor.freezer"], "limit": -10},
+            "long": {"by": ["switch.pump"], "minutes": 60},
+            "quiet": {},
+        },
+        *("binary_sensor.fridge", "sensor.cellar", "sensor.freezer", "switch.pump"),
+    )
+    door = {"device_class": "door"}
+    _is(hass, "binary_sensor.fridge", "on", friendly_name="Fridge", **door)
+    _is(hass, "binary_sensor.covert", "on", friendly_name="Covert", **door)
+    # 10 degrees Celsius, and 10 under zero less a bit
+    _is(hass, "sensor.cellar", "50", friendly_name="Cellar", **temperature)
+    _is(hass, "sensor.freezer", "0", friendly_name="Freezer", **temperature)
+    _is(hass, "switch.pump", "on", friendly_name="Pump")
+    await _start(hass, server, entry)
+    await days.go(6)
+    assert [(one["kind"], one["names"]) for one in _told(server)] == [
+        ("LEFT_OPEN", ["Fridge"])
+    ]
+    await days.go(5)
+    _is(hass, "sensor.freezer", "30", friendly_name="Freezer", **temperature)
+    await days.go(40)
+    assert [(one["kind"], one["names"]) for one in _told(server)[1:]] == [
+        ("TOO_COLD", ["Cellar"]),
+        ("TOO_WARM", ["Freezer"]),
+    ]
+    await days.go(15)
+    assert _told(server)[-1]["kind"] == "RUNS_LONG"
+    # once: also after a restart
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await _start(hass, server, entry)
+    await days.go(120)
+    assert len(_told(server)) == 4
+
+
+async def test_a_device_that_needs_something(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """Its battery need not be chosen; what is charged by itself is no news."""
+    owner = hass.config_entries.async_entries("test")[0]
+    entities = er.async_get(hass)
+    things = {}
+    for name in ("door", "inverter", "plug", "left_out"):
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=owner.entry_id, identifiers={("test", name)}
+        )
+        for kind in ("thing", "battery", "power"):
+            things[name, kind] = entities.async_get_or_create(
+                "sensor", "test", f"{name}{kind}", device_id=device.id
+            ).entity_id
+    chosen = [things[name, "thing"] for name in ("door", "inverter", "plug", "left_out")]
+    _put(
+        hass,
+        entry,
+        {"devices": {"besides": [things["left_out", "thing"]]}, "quiet": {}},
+        *chosen,
+    )
+    battery = {"device_class": "battery", "unit_of_measurement": "%"}
+    for name in ("door", "inverter", "plug", "left_out"):
+        _is(hass, things[name, "thing"], "1", friendly_name=f"The {name}")
+    _is(hass, things["door", "battery"], "9", **battery)
+    _is(hass, things["inverter", "battery"], "9", **battery)
+    _is(hass, things["inverter", "power"], "100", device_class="power")
+    _is(hass, things["plug", "thing"], "unavailable", friendly_name="The plug")
+    _is(hass, things["left_out", "thing"], "unavailable", friendly_name="The left_out")
+    await _start(hass, server, entry)
+    await days.go(59)
+    assert _told(server) == []
+    await days.go(180)
+    assert [(one["kind"], one["names"]) for one in _told(server)] == [
+        ("DEVICE_LOW", ["The door"]),
+        ("DEVICE_GONE", ["The plug"]),
+    ]
+
+
+async def test_a_server_that_knows_only_the_first_kinds(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
+) -> None:
+    """It hears those; the others wait for it, and the form says why."""
+    server.protocol = 5
+    _put(
+        hass,
+        entry,
+        {
+            "grid": {"by": ["binary_sensor.plug"]},
+            "danger": {"by": ["binary_sensor.leak"]},
+            "start": {"quiet": False},
+            "quiet": {},
+        },
+    )
+    _is(hass, "binary_sensor.plug", "off")
+    _is(hass, "binary_sensor.leak", "on", device_class="moisture")
+    await _start(hass, server, entry)
+    await days.go(5)
+    assert [one["kind"] for one in _told(server)] == ["GRID_GONE"]
+    assert await _tell(hass, "light.hall") == "old_server"
+    bad = await _send(
+        hass, await _form(hass, entry), {"danger": True, "start": False}
+    )
+    assert bad["errors"] == {"danger": "old_server"}
+
+
+# --- what an automation asks for ---
+
+
+async def _tell(hass: HomeAssistant, entity_id: str) -> str | None:
+    said = await hass.services.async_call(
+        DOMAIN,
+        "tell",
+        {"kind": "did_not_start", "entity_id": entity_id},
+        blocking=True,
+        return_response=True,
+    )
+    assert said
+    assert said["told"] is (said["reason"] is None)
+    return said["reason"]
+
+
+async def test_an_automation_asks(
+    hass: HomeAssistant,
+    server: FakeServer,
+    entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A kind and the name of a chosen thing leave, and it hears what became of it."""
+    _put(hass, entry, {"start": {"quiet": False}, "quiet": NIGHT})
+    await _start(hass, server, entry)
+    assert await _tell(hass, "sensor.covert") == "not_chosen"
+    assert server.count("homeReports") == 0
+    server.reports = "NO_DEVICE"
+    assert await _tell(hass, "light.hall") == "no_device"
+    server.reports = "NOT_WANTED"
+    assert await _tell(hass, "light.hall") == "not_turned_on"
+    server.reports = "SENT"
+    # two at once: one of them is the first
+    both = await asyncio.gather(_tell(hass, "light.hall"), _tell(hass, "light.hall"))
+    assert sorted(both, key=str) == [None, "too_soon"]
+    assert await server.until("homeReports", 3) == {
+        "kind": "DID_NOT_START",
+        "name": "Hall light",
+        "room": "hall",
+    }
+    assert server.count("homeReports") == 3
+    freezer.move_to("2027-01-01 23:00:00+00:00")
+    assert await _tell(hass, "light.hall") == "quiet"
+    assert "covert" not in "".join(server.received).lower()
+
+
+async def test_an_automation_that_does_not_listen(
+    hass: HomeAssistant,
+    server: FakeServer,
+    entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Then the reason is an error; what it asks wrongly is one, too."""
+    monkeypatch.setattr(connection_module, "ANSWER_WITHIN", 0.05)
+    call = {"kind": "did_not_start", "entity_id": "light.hall"}
+    await _start(hass, server, entry)
+    with pytest.raises(HomeAssistantError) as error:
+        await hass.services.async_call(DOMAIN, "tell", call, blocking=True)
+    assert error.value.translation_key == "not_turned_on"
+    for wrong in ({"kind": "turn_on"}, {"entity_id": ["light.hall"]}, {"text": "Hi"}):
+        with pytest.raises(probatio.Invalid):
+            await hass.services.async_call(
+                DOMAIN, "tell", {**call, **wrong}, blocking=True
+            )
+    _put(hass, entry, {"start": {"quiet": True}, "quiet": {}})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await server.until("homeBeat", 2)
+    server.reports = None
+    assert await _tell(hass, "light.hall") == "no_answer"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    # it stays while nothing is connected: an automation never fails to load
+    assert await _tell(hass, "light.hall") == "no_answer"
+
+
+async def test_an_automation_of_a_home_that_was_disconnected(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry
+) -> None:
+    """The answer says so, and the home asks to be connected again."""
+    _put(hass, entry, {"start": {"quiet": False}, "quiet": {}})
+    await _start(hass, server, entry)
+    server.reports = "DISCONNECTED"
+    server.revoked = True
+    assert await _tell(hass, "light.hall") == "no_answer"
+    await hass.async_block_till_done()
+    assert hass.config_entries.flow.async_progress()[0]["context"]["source"] == "reauth"
+
+
 # --- the form ---
 
 
@@ -557,7 +803,7 @@ async def test_the_form_in_a_big_home(
 
     form = await _form(hass, entry)
     assert _filled(form) == {
-        **dict.fromkeys(("left", "rain", "grid", "battery", "water"), False),
+        **dict.fromkeys(TELLS, False),
         "quiet_from": "22:00:00",
         "quiet_to": "07:00:00",
     }
@@ -607,7 +853,12 @@ async def test_the_form_in_a_big_home(
     await _send(hass, listed, {CONF_ENTITIES: fewer})
     assert entry.options[CONF_TELL] == told
     form = await _form(hass, entry)
-    assert _filled(form) == {**everything, "quiet_from": "22:00:00", "quiet_to": "06:30:00"}
+    assert _filled(form) == {
+        **dict.fromkeys(TELLS, False),
+        **everything,
+        "quiet_from": "22:00:00",
+        "quiet_to": "06:30:00",
+    }
     how = await _send(hass, form, _filled(form))
     assert _filled(how)["battery_by"] == filled["battery_by"][:3]
     assert _filled(how)["battery_limit"] == 35
@@ -635,3 +886,53 @@ async def test_what_can_not_be_told(
         "battery": "no_percents",
         "water": "no_percents",
     }
+
+
+async def test_the_form_of_the_rest(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry
+) -> None:
+    """Filled in with rooms and not with a boiler; kept as the rules read it."""
+    new = ("danger", "open", "cold", "warm", "devices", "long", "start")
+    form = await _form(hass, entry)
+    bad = await _send(hass, form, dict.fromkeys(new, True))
+    assert bad["errors"] == {
+        "danger": "no_alarms",
+        "open": "no_openings",
+    }
+    chosen = [*entry.options[CONF_ENTITIES], "sensor.boiler", "binary_sensor.window"]
+    hass.config_entries.async_update_entry(entry, options={CONF_ENTITIES: chosen})
+    _is(hass, "sensor.boiler", "60", device_class="temperature", friendly_name="Boiler")
+    _is(hass, "binary_sensor.window", "off", device_class="window")
+    _is(hass, "binary_sensor.leak", "off", device_class="moisture")
+    _is(hass, "binary_sensor.r", "off", device_class="moisture", friendly_name="Rain")
+    how = await _send(hass, await _form(hass, entry), dict.fromkeys(new, True))
+    filled = _filled(how)
+    assert filled == {
+        "danger_by": ["binary_sensor.leak"],
+        "open_by": ["binary_sensor.window"],
+        "open_minutes": 30,
+        "cold_by": ["sensor.kitchen_temperature"],
+        "cold_limit": 15,
+        "warm_by": ["sensor.kitchen_temperature"],
+        "warm_limit": 30,
+        "long_minutes": 180,
+    }
+    bad = await _send(hass, how, filled)
+    assert bad["errors"] == {"long_by": "pick_one"}
+    filled |= {"long_by": ["light.hall"], "cold_limit": 7.5, "start_quiet": True}
+    del filled["open_minutes"]
+    done = await _send(hass, bad, filled)
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    told = entry.options[CONF_TELL]
+    assert {one: told[one] for one in new} == {
+        "danger": {"by": ["binary_sensor.leak"]},
+        "open": {"by": ["binary_sensor.window"], "minutes": 30},
+        "cold": {"by": ["sensor.kitchen_temperature"], "limit": 7.5},
+        "warm": {"by": ["sensor.kitchen_temperature"], "limit": 30},
+        "devices": {"besides": []},
+        "long": {"by": ["light.hall"], "minutes": 180},
+        "start": {"quiet": True},
+    }
+    assert _filled(await _send(hass, await _form(hass, entry), dict.fromkeys(new, True)))[
+        "cold_limit"
+    ] == 7.5

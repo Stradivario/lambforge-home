@@ -18,6 +18,7 @@ from custom_components.lambforge_home.const import (
     CONF_SERVER,
     CONF_TOKEN,
     DOMAIN,
+    FIRST_KINDS,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import (
@@ -43,9 +44,11 @@ class FakeServer:
     revoked: bool = False
     beats: bool | None = True
     # None: one of before, that does not know the question
-    protocol: int | None = 5
+    protocol: int | None = 6
     # None: it takes what the home tells, and does not answer
     tells: bool | str | None = True
+    # what became of what an automation asked for; None: it does not answer
+    reports: str | None = "SENT"
     # what it says when it is asked what things are; None: it can not be asked
     answers: Any = None
     # it waits for this before it answers
@@ -78,7 +81,7 @@ class FakeServer:
             if data["type"] == "connection_init":
                 if self.revoked or data["payload"] != {
                     "homeToken": self.token,
-                    "protocol": 5,
+                    "protocol": 6,
                 }:
                     await socket.send_json(
                         {
@@ -102,6 +105,7 @@ class FakeServer:
                     ("homeTells", 3),
                     ("known", 4),
                     ("homeAsks", 5),
+                    ("homeReports", 6),
                 )
                 if word in query and (self.protocol or 1) < since
             ]
@@ -111,6 +115,9 @@ class FakeServer:
                 unknown.append("a field of protocol 4")
             if (self.protocol or 1) < 5 and '"hint"' in message.data:
                 unknown.append("a field of protocol 5")
+            kind = data["payload"].get("variables", {}).get("kind")
+            if (self.protocol or 1) < 6 and kind and kind not in FIRST_KINDS:
+                unknown.append("a kind of protocol 6")
             if unknown:
                 # as graphql does: the whole question, for one unknown field
                 await self.say(
@@ -129,6 +136,8 @@ class FakeServer:
                 await self.result(data["id"], {"homeKept": True})
             elif "homeAsks" in query:
                 await self._answer(data)
+            elif "homeReports" in query and self.reports is not None:
+                await self.result(data["id"], {"homeReports": self.reports})
             elif "homeTells" in query and isinstance(self.tells, str):
                 await self.say(
                     {

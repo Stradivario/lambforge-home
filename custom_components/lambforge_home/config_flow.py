@@ -15,6 +15,7 @@ from homeassistant.config_entries import (
     FlowType,
     OptionsFlowWithReload,
 )
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -26,25 +27,34 @@ from homeassistant.helpers.selector import (
     NumberSelectorMode,
     TimeSelector,
 )
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import ask, guess
 from .address import InsecureAddress, InvalidAddress, parse_address
 from .api import CannotConnect, Refused, pair
+from .connection import Connection
 from .const import (
     CONF_ADD,
     CONF_BATTERY,
     CONF_CODE,
+    CONF_COLD,
+    CONF_DANGER,
     CONF_DECLINED,
+    CONF_DEVICES,
     CONF_ENTITIES,
     CONF_GRID,
     CONF_HINTS,
     CONF_HOME_ID,
     CONF_LEFT,
+    CONF_LONG,
+    CONF_OPEN,
     CONF_QUIET,
     CONF_RAIN,
     CONF_SERVER,
+    CONF_START,
     CONF_TELL,
     CONF_TOKEN,
+    CONF_WARM,
     CONF_WATER,
     DEFAULT_SERVER,
     DOMAIN,
@@ -54,7 +64,13 @@ from .const import (
 )
 from .propose import NOTHING, Proposal, news, propose
 from .shown import may_be_shown
-from .tell import chosen_lights, chosen_openings
+from .tell import (
+    ALARMS,
+    chosen_lights,
+    chosen_openings,
+    chosen_runners,
+    chosen_temperatures,
+)
 
 
 class LambforgeHomeConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -178,11 +194,50 @@ class LambforgeHomeConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 # What may be told, in the order of the form.
-TELLS = (CONF_LEFT, CONF_RAIN, CONF_GRID, CONF_BATTERY, CONF_WATER)
+TELLS = (
+    CONF_DANGER,
+    CONF_LEFT,
+    CONF_RAIN,
+    CONF_OPEN,
+    CONF_COLD,
+    CONF_WARM,
+    CONF_GRID,
+    CONF_BATTERY,
+    CONF_WATER,
+    CONF_DEVICES,
+    CONF_LONG,
+    CONF_START,
+)
+# A server of before protocol 6 knows only these.
+FIRST_TELLS = (CONF_LEFT, CONF_RAIN, CONF_GRID, CONF_BATTERY, CONF_WATER)
+ALARM_KINDS = [kind for kinds in ALARMS.values() for kind in kinds]
 QUIET_FROM, QUIET_TO = "quiet_from", "quiet_to"
 # What the first form is filled in with: most people sleep then.
 QUIET = {"from": "22:00:00", "to": "07:00:00"}
 LIMIT = 20
+OPEN_MINUTES, LONG_MINUTES = 30, 180
+# In degrees Celsius; asked in the unit of this home.
+COLD, WARM = 15, 30
+# What has to be picked for each that was turned on.
+NEEDED = {
+    CONF_LEFT: "left_people",
+    CONF_RAIN: "rain_weather",
+    CONF_GRID: "grid_by",
+    CONF_BATTERY: "battery_by",
+    CONF_WATER: "water_by",
+    CONF_DANGER: "danger_by",
+    CONF_OPEN: "open_by",
+    CONF_COLD: "cold_by",
+    CONF_WARM: "warm_by",
+    CONF_LONG: "long_by",
+}
+# The numbers of the second form, and what each is when it was emptied.
+NUMBERS = {
+    "battery_limit": LIMIT,
+    "water_limit": LIMIT,
+    "open_minutes": OPEN_MINUTES,
+    "long_minutes": LONG_MINUTES,
+}
 
 
 class ChooseFlow(OptionsFlowWithReload):
@@ -208,6 +263,11 @@ class ChooseFlow(OptionsFlowWithReload):
     _arranged: ask.Arranged | None = None
     # why there is no answer: an error of the form
     _unanswered: str = "ask_failed"
+
+    @property
+    def _connection(self) -> Connection | None:
+        running = getattr(self.config_entry, "runtime_data", None)
+        return running.connection if running else None
 
     @property
     def _chosen(self) -> list[str]:
@@ -239,7 +299,7 @@ class ChooseFlow(OptionsFlowWithReload):
 
     async def _ask(self) -> list[str]:
         """Offered only when the server says that it can."""
-        connection = getattr(self.config_entry, "runtime_data", None)
+        connection = self._connection
         return ["ask"] if connection and await connection.can_ask() else []
 
     async def async_step_ask(
@@ -281,7 +341,7 @@ class ChooseFlow(OptionsFlowWithReload):
     async def _arrange(self) -> None:
         # one press, one question
         asked, self._asked = self._asked, None
-        connection = getattr(self.config_entry, "runtime_data", None)
+        connection = self._connection
         answer = await connection.ask(asked.question) if asked and connection else None
         if answer and answer.get("problem") == "TODAY":
             self._unanswered = "ask_today"
@@ -459,16 +519,28 @@ class ChooseFlow(OptionsFlowWithReload):
 
     def _missing(self) -> dict[str, str]:
         """Why something of it can not be told here."""
-        connection = getattr(self.config_entry, "runtime_data", None)
+        connection = self._connection
         if self._wanted and connection and connection.can_tell is False:
             return {"base": "old_server"}
+        if connection and connection.can_tell_more is False:
+            new = [one for one in self._wanted if one not in FIRST_TELLS]
+            if new:
+                return {one: "old_server" for one in new}
         chosen = self._chosen
+        degrees = chosen_temperatures(self.hass, chosen)
         percents = guess.percents(self.hass, chosen)
         there = {
             CONF_LEFT: ("no_lights", chosen_lights(chosen)),
             CONF_RAIN: ("no_openings", chosen_openings(self.hass, chosen)),
             CONF_BATTERY: ("no_percents", percents),
             CONF_WATER: ("no_percents", percents),
+            CONF_DANGER: ("no_alarms", guess.alarms(self.hass, ALARM_KINDS)),
+            CONF_OPEN: ("no_openings", chosen_openings(self.hass, chosen)),
+            CONF_COLD: ("no_degrees", degrees),
+            CONF_WARM: ("no_degrees", degrees),
+            CONF_DEVICES: ("nothing_chosen", chosen),
+            CONF_LONG: ("no_runners", chosen_runners(self.hass, chosen)),
+            CONF_START: ("nothing_chosen", chosen),
         }
         return {
             one: there[one][0]
@@ -482,17 +554,10 @@ class ChooseFlow(OptionsFlowWithReload):
         """Ask only what is needed for what was turned on, filled in already."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            needed = {
-                CONF_LEFT: "left_people",
-                CONF_RAIN: "rain_weather",
-                CONF_GRID: "grid_by",
-                CONF_BATTERY: "battery_by",
-                CONF_WATER: "water_by",
-            }
             errors = {
-                needed[one]: "pick_one"
+                NEEDED[one]: "pick_one"
                 for one in self._wanted
-                if not user_input.get(needed[one])
+                if one in NEEDED and not user_input.get(NEEDED[one])
             }
             untold = self._untold(user_input.get("left_people", []))
             if untold:
@@ -541,8 +606,27 @@ class ChooseFlow(OptionsFlowWithReload):
                 mode=NumberSelectorMode.SLIDER,
             )
         )
+        degrees = NumberSelector(
+            NumberSelectorConfig(
+                min=-40,
+                max=212,
+                step=0.5,
+                unit_of_measurement=self.hass.config.units.temperature_unit,
+                mode=NumberSelectorMode.BOX,
+            )
+        )
+        minutes = NumberSelector(
+            NumberSelectorConfig(
+                min=1,
+                max=24 * 60,
+                step=1,
+                unit_of_measurement="min",
+                mode=NumberSelectorMode.BOX,
+            )
+        )
         chosen = self._chosen
         percents = guess.percents(self.hass, chosen)
+        warmth = of(chosen_temperatures(self.hass, chosen))
         fields: dict[str, dict[str, Any]] = {
             CONF_LEFT: {
                 "left_people": entities(
@@ -569,6 +653,23 @@ class ChooseFlow(OptionsFlowWithReload):
             },
             CONF_BATTERY: {"battery_by": of(percents), "battery_limit": percent},
             CONF_WATER: {"water_by": of(percents), "water_limit": percent},
+            CONF_DANGER: {
+                "danger_by": entities(
+                    {"domain": ["binary_sensor"], "device_class": ALARM_KINDS}
+                ),
+            },
+            CONF_OPEN: {
+                "open_by": of(chosen_openings(self.hass, chosen)),
+                "open_minutes": minutes,
+            },
+            CONF_COLD: {"cold_by": warmth, "cold_limit": degrees},
+            CONF_WARM: {"warm_by": warmth, "warm_limit": degrees},
+            CONF_DEVICES: {"devices_besides": of(chosen)},
+            CONF_LONG: {
+                "long_by": of(chosen_runners(self.hass, chosen)),
+                "long_minutes": minutes,
+            },
+            CONF_START: {"start_quiet": BooleanSelector()},
         }
         return {
             probatio.Optional(name): selector
@@ -598,13 +699,46 @@ class ChooseFlow(OptionsFlowWithReload):
                 case "water", None:
                     now["water_by"] = await guess.water_of(hass, chosen)
                     now["water_limit"] = LIMIT
+                case "danger", None:
+                    now["danger_by"] = guess.alarms(hass, ALARM_KINDS)
+                case "open", None:
+                    now["open_by"] = chosen_openings(hass, chosen)
+                    now["open_minutes"] = OPEN_MINUTES
+                case "cold" | "warm", None:
+                    now[f"{one}_by"] = guess.of_rooms(
+                        hass, chosen_temperatures(hass, chosen)
+                    )
+                    now[f"{one}_limit"] = self._degrees(one)
+                case "long", None:
+                    # which of them should not run long, only the person knows
+                    now["long_minutes"] = LONG_MINUTES
                 case _, dict() as known:
                     now |= {f"{one}_{name}": value for name, value in known.items()}
         # what is not chosen any more can not be picked
-        for name in ("left_besides", "rain_besides", "battery_by", "water_by"):
+        for name in (
+            "left_besides",
+            "rain_besides",
+            "battery_by",
+            "water_by",
+            "open_by",
+            "cold_by",
+            "warm_by",
+            "devices_besides",
+            "long_by",
+        ):
             if name in now:
                 now[name] = [thing for thing in now[name] if thing in chosen]
         return now
+
+    def _degrees(self, which: str) -> int:
+        """Too cold, or too warm, for most; in the unit of this home."""
+        return round(
+            TemperatureConverter.convert(
+                COLD if which == CONF_COLD else WARM,
+                UnitOfTemperature.CELSIUS,
+                self.hass.config.units.temperature_unit,
+            )
+        )
 
     def _tell_of(self, user_input: dict[str, Any]) -> dict[str, Any]:
         """Return it as tell.py reads it."""
@@ -615,11 +749,15 @@ class ChooseFlow(OptionsFlowWithReload):
                 for name, value in user_input.items()
                 if name.startswith(f"{one}_")
             }
-            if one in (CONF_LEFT, CONF_RAIN):
+            if one in (CONF_LEFT, CONF_RAIN, CONF_DEVICES):
                 # an emptied field does not come at all
                 told[one].setdefault("besides", [])
-            if one in (CONF_BATTERY, CONF_WATER):
-                told[one]["limit"] = round(told[one].get("limit", LIMIT))
+            for name, usual in NUMBERS.items():
+                whose, _, short = name.partition("_")
+                if whose == one:
+                    told[one][short] = round(told[one].get(short, usual))
+            if one in (CONF_COLD, CONF_WARM):
+                told[one].setdefault("limit", self._degrees(one))
         return told
 
     def _keep_tell(self, told: dict[str, Any]) -> ConfigFlowResult:

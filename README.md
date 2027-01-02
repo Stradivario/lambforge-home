@@ -172,33 +172,71 @@ chosen, does nothing in your home and shows nothing more of it.
 Open **Configure**, then **Tell me when...**. Each of these is off until you turn
 it on, and comes as a notification to your phone:
 
-| It tells you that                                       | When                                                                   |
-| ------------------------------------------------------- | ---------------------------------------------------------------------- |
-| everybody left and a light is on                        | five minutes after the last one left, once per leaving                 |
-| it rains, or may within the hour, and something is open | once per rain, when a window or a door has been open for three minutes |
-| the power went, and that it is back                     | after half a minute without it, and after a minute with it             |
-| the battery is getting low, or the water                | once, when it has been under your limit for five minutes               |
+| It tells you that                                         | When                                                                   |
+| --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| there is water where there should be none, smoke or gas   | at once, in the quiet hours too                                        |
+| everybody left and a light is on                          | five minutes after the last one left, once per leaving                 |
+| it rains, or may within the hour, and something is open   | once per rain, when a window or a door has been open for three minutes |
+| a window, a door or a fridge was left open                | once, after the time you set                                           |
+| it is too cold or too warm somewhere                      | once, after ten minutes beyond the degrees you set; for a freezer, too |
+| the power went, and that it is back                       | after half a minute without it, and after a minute with it             |
+| the battery is getting low, or the water                  | once, when it has been under your limit for five minutes               |
+| a device needs a new battery, or does not answer          | once, after an hour under 15%, or two hours of silence                 |
+| something has been running for too long: a pump, a heater | once, after the time you set                                           |
+| something did not start                                   | when [an automation of yours](#from-your-own-automation) says so       |
+
+It goes by what Home Assistant says a thing is, its device class, so it works with
+any brand.
 
 The form fills in where to look: who lives here, the weather, the volts of the
 grid, the battery and the tank. You set **quiet hours**; what still holds after
 them is told then. The same kind is told at most once in half an hour, and no more
-than twelve messages a day.
+than twelve messages a day. Water, smoke and gas are told whatever the hour and
+however much was told.
 
 Then open your page, **Settings** of the home, **Your home tells you**, and turn
 the notifications on for each phone or computer. There you can also ask to hear
 when the home itself has been quiet for half an hour: only the server can notice
-that.
+that. In your profile on the page you can turn any kind off for yourself, on all your
+devices at once.
 
 All of it is decided inside Home Assistant. Who is home, the weather and whether
 there is power are read there for the rule, and do not have to be on your page.
 What leaves is one short message: its kind, the names of the things it is about,
-which you chose to show, and a number. **But "everybody left" says by itself that
+which you chose to show, and a number. A sensor for water, smoke or gas that you did
+not choose is told of without its name. **But "everybody left" says by itself that
 nobody is home.** The server reads a message while it passes it on, and your phone
 shows it on its locked screen. The company that delivers notifications to your
 phone gets it sealed: it sees that something came and when, not what.
 
 Of the water it knows a tank that is shown in per cent. For the power, pick
 something that goes on speaking without it: a smart plug goes silent, too.
+
+It is no alarm system: a message can be late, or not come at all. Do not rely on it
+where it is about your safety.
+
+### From your own automation
+
+An automation can check by itself that something happened, and ask to have you told
+when it did not. Turn on **An automation of mine says that something did not start**
+first.
+
+```yaml
+- action: switch.turn_on
+  target: { entity_id: switch.your_pump }
+- delay: '00:01:00'
+- if: "{{ not is_state('binary_sensor.your_pump_runs', 'on') }}"
+  then:
+    - action: lambforge_home.tell
+      data: { kind: did_not_start, entity_id: switch.your_pump }
+      response_variable: told
+```
+
+`entity_id` is one thing that you chose to show; there is no field for a text of your
+own. `told.told` is true when the message was handed on for at least one of your
+devices. Otherwise `told.reason` says why not: `not_turned_on`, `not_chosen`, `quiet`,
+`too_soon`, `too_many`, `no_device`, `no_answer` or `old_server`. Nothing is tried
+again by itself. Without `response_variable` the action fails with the reason.
 
 ## What leaves your home
 
@@ -220,8 +258,8 @@ internet address it comes from.
 The server keeps your account, the name you gave the home, when it was last
 connected, and a hash of the token of this home. If you turn notifications on, it
 also keeps the address at which each of your devices receives them, with its
-language, whether you want to hear when the home is quiet, and how many messages
-it passed on today. It keeps no message. What you chose is not encrypted from the
+language, whether you want to hear when the home is quiet, which kinds you turned off,
+and how many messages it passed on today. It keeps no message. What you chose is not encrypted from the
 server itself: it reads it to pass it on, and forgets it.
 
 You can let another person look at your home, with a link that you send. Of them the
@@ -236,7 +274,9 @@ The server can ask this integration for four things, and the whole list is in
 as it is now, its changes while somebody looks, to keep how the page looks, and to
 stop because you disconnected it. Anything else is refused. None of them calls an
 action of Home Assistant. What the home tells by itself goes the other way, and
-nothing comes back but "received".
+nothing comes back but what became of the message. The one action this integration
+adds, `lambforge_home.tell`, is for your automations: it sends such a message and
+changes nothing in the home.
 
 ## Another server, or another account
 
@@ -284,14 +324,14 @@ It makes no entities, devices or automations.
 
 ## When something is wrong
 
-| You see                             | It means                                                 |
-| ----------------------------------- | -------------------------------------------------------- |
-| "The server did not answer"         | check the address, and that Home Assistant has internet  |
-| "This address is not encrypted"     | `http://` to an address outside your home network        |
-| Connected, but the page is empty    | nothing is chosen yet: **Configure**, **Propose for me** |
-| The page asks for an update         | arranging needs version 0.2.0 or newer, telling 0.4.0    |
-| A form has no texts after an update | reload the page with Ctrl + Shift + R                    |
-| No notification comes               | on your page, in settings: **Send me one to try**        |
+| You see                             | It means                                                                     |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| "The server did not answer"         | check the address, and that Home Assistant has internet                      |
+| "This address is not encrypted"     | `http://` to an address outside your home network                            |
+| Connected, but the page is empty    | nothing is chosen yet: **Configure**, **Propose for me**                     |
+| The page asks for an update         | arranging needs version 0.2.0 or newer, telling 0.4.0, the newer kinds 0.5.0 |
+| A form has no texts after an update | reload the page with Ctrl + Shift + R                                        |
+| No notification comes               | on your page, in settings: **Send me one to try**                            |
 
 For more, add this to `configuration.yaml` and restart. It logs no codes, tokens,
 names or values:

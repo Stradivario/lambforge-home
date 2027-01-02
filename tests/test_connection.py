@@ -206,7 +206,7 @@ async def test_a_mistake_of_ours_is_not_the_end(
     """It connects again, and does not say what it was about."""
     await _connect(hass, server, entry)
     with patch.object(
-        entry.runtime_data._shown, "snapshot", side_effect=KeyError("Kitchen")
+        entry.runtime_data.connection._shown, "snapshot", side_effect=KeyError("Kitchen")
     ):
         await server.ask("SNAPSHOT", "q1")
         await server.until("homeRequests", 2)
@@ -304,7 +304,7 @@ async def test_it_comes_back(
     await _connect(hass, server, entry)
     await server.drop()
     await server.until("homeRequests", 2)
-    await _until(lambda: entry.runtime_data.connected)
+    await _until(lambda: entry.runtime_data.connection.connected)
     assert server.connections == 2
 
 
@@ -407,10 +407,13 @@ async def test_the_server_can_not_do_anything(
 
 
 def test_there_is_no_way_to_call_a_service() -> None:
-    """Not a promise: nothing in the code touches services at all."""
+    """Not a promise: nothing touches services, but to offer one action of ours."""
     folder = Path(connection_module.__file__).parent
     for file in folder.glob("*.py"):
         text = file.read_text()
+        if file.name == "action.py":
+            assert text.count(".services") == 1
+            text = text.replace("hass.services.async_register(", "")
         assert ".services" not in text, file.name
         assert "async_call" not in text, file.name
         assert "async_set(" not in text, file.name

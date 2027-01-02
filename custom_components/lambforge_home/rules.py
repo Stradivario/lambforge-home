@@ -169,7 +169,45 @@ class Low:
         self.told = True
 
 
-type Rule = LightLeftOn | OpenInRain | Grid | Low
+@dataclass
+class Each:
+    """Several things, each told once for every time it is so for long enough.
+
+    A fridge that was left open, a room that is cold, a sensor that is silent:
+    whatever makes them so, this only counts for how long.
+    """
+
+    kind: str
+    after: float
+    # as long as it has to be over before it is told again
+    over: float = MINUTE
+    told: set[str] = field(default_factory=set)
+    _so: dict[str, Held] = field(default_factory=dict)
+    _not: dict[str, Held] = field(default_factory=dict)
+
+    def look(self, now: float, things: dict[str, bool | None]) -> News | None:
+        """`things`: is it so; None = not known now, and nothing changes."""
+        for gone in (self._so.keys() | self.told) - things.keys():
+            self._so.pop(gone, None)
+            self._not.pop(gone, None)
+            self.told.discard(gone)
+        ready: list[str] = []
+        for one, so in things.items():
+            if so is None:
+                continue
+            held = self._so.setdefault(one, Held()).at(now, so)
+            if self._not.setdefault(one, Held()).at(now, not so) >= self.over:
+                self.told.discard(one)
+            if so and held >= self.after and one not in self.told:
+                ready.append(one)
+        return News(self.kind, tuple(ready)) if ready else None
+
+    def said(self, _now: float, news: News) -> None:
+        """Nothing more of these until it was over."""
+        self.told.update(news.about)
+
+
+type Rule = LightLeftOn | OpenInRain | Grid | Low | Each
 
 
 def is_quiet(now: str, start: str | None, end: str | None) -> bool:
