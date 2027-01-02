@@ -875,7 +875,7 @@ async def test_the_form_in_a_big_home(
 
     for one, fits in filled.items():
         form = await _open(hass, menu, one)
-        assert _filled(form) == {"on": True, **fits}
+        assert _filled(form) == {"on": False, **fits}
         menu = await _send(
             hass, form, {"on": True, **fits, **({"battery_limit": 35.0} if one == "battery" else {})}
         )
@@ -914,29 +914,35 @@ async def test_the_form_in_a_big_home(
     assert entry.options[CONF_TELL] == {"quiet": told["quiet"]}
 
 
-async def test_it_counts_when_the_window_closes(
-    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry
+async def test_it_counts_at_once(
+    hass: HomeAssistant, server: FakeServer, entry: MockConfigEntry, days: Days
 ) -> None:
-    """Closed with the cross: kept all the same, and the home begins anew once."""
+    """With the window still open, and on the same connection."""
     await _start(hass, server, entry)
-    before = entry.runtime_data
-    menu = await _form(hass, entry)
-    for one in ("cold", "warm"):
-        form = await _open(hass, menu, one)
-        menu = await _send(hass, form, _filled(form))
-    await hass.async_block_till_done()
-    assert entry.runtime_data is before
-    beats = server.count("homeBeat")
-    hass.config_entries.options.async_abort(menu["flow_id"])
-    await server.until("homeBeat", beats + 1)
-    assert entry.runtime_data is not before
-    assert {"cold", "warm"} < set(entry.options[CONF_TELL])
-    # looked at only: nothing begins anew
-    now = entry.runtime_data
-    menu = await _form(hass, entry)
-    hass.config_entries.options.async_abort(menu["flow_id"])
-    await hass.async_block_till_done()
-    assert entry.runtime_data is now
+    running = entry.runtime_data
+    assert await _tell(hass, "light.hall") == "not_turned_on"
+    form = await _open(hass, await _form(hass, entry), "start")
+    # only looked at: it is off, and stays off
+    assert _filled(form)["on"] is False
+    menu = await _send(hass, form, _filled(form))
+    assert _marked(menu) == set()
+    assert await _tell(hass, "light.hall") == "not_turned_on"
+    form = await _open(hass, menu, "start")
+    menu = await _send(hass, form, {"on": True, "start_quiet": True})
+    assert await _tell(hass, "light.hall") is None
+    # a rule begins to be looked at, and ends
+    _is(hass, "binary_sensor.plug", "off", device_class="power")
+    form = await _open(hass, menu, "grid")
+    menu = await _send(hass, form, {"on": True, "grid_by": ["binary_sensor.plug"]})
+    await days.go(5)
+    assert [one["kind"] for one in _told(server)] == ["GRID_GONE"]
+    form = await _open(hass, menu, "grid")
+    assert _filled(form)["on"] is True
+    await _send(hass, form, {"on": False})
+    _is(hass, "binary_sensor.plug", "on", device_class="power")
+    await days.go(5)
+    assert len(_told(server)) == 1
+    assert entry.runtime_data is running
 
 
 async def test_what_can_not_be_told(
@@ -990,9 +996,9 @@ async def test_the_form_of_the_rest(
     menu = await _form(hass, entry)
     for one in new:
         form = await _open(hass, menu, one)
-        assert _filled(form) == {"on": True, **fits[one]}
+        assert _filled(form) == {"on": False, **fits[one]}
         if one == "long":
-            form = await _send(hass, form, _filled(form))
+            form = await _send(hass, form, {**_filled(form), "on": True})
             assert form["errors"] == {"long_by": "pick_one"}
         menu = await _send(hass, form, {"on": True, **said.get(one, fits[one])})
     assert _marked(menu) == set(new)

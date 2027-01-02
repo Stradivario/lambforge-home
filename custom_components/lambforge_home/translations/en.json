@@ -170,7 +170,7 @@
           "danger_by": "Sensors for water, smoke and gas"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "danger_by": "They do not have to be on your page. Without a name the message says only what it is"
         }
       },
@@ -183,7 +183,7 @@
           "left_besides": "Lights that may stay on"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "left_people": "Pick everybody: whoever is not here is not waited for, and the message says that all have left",
           "left_besides": "They are not told of. All the other lights on your page are"
         }
@@ -197,7 +197,7 @@
           "rain_besides": "Windows and doors that may stay open"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "rain_weather": "A weather service with a forecast by the hour, or a rain sensor",
           "rain_besides": "They are not told of. All the other windows and doors on your page are"
         }
@@ -211,7 +211,7 @@
           "open_minutes": "Tell me after"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "open_by": "Of what you chose to show"
         }
       },
@@ -224,7 +224,7 @@
           "cold_limit": "Too cold is under"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "cold_by": "Of what you chose to show"
         }
       },
@@ -237,7 +237,7 @@
           "warm_limit": "Too warm is over"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "warm_by": "Of what you chose to show"
         }
       },
@@ -249,7 +249,7 @@
           "grid_by": "What says that there is power"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "grid_by": "Volts of the grid, or a sensor that is off without power. It must go on speaking without power, so a smart plug will not do"
         }
       },
@@ -262,7 +262,7 @@
           "battery_limit": "Tell me under"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "battery_by": "Of what you chose to show. Of several batteries it is the average"
         }
       },
@@ -275,7 +275,7 @@
           "water_limit": "Tell me under"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "water_by": "Of what you chose to show"
         }
       },
@@ -287,7 +287,7 @@
           "devices_besides": "Devices to leave out"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "devices_besides": "Pick any one thing of the device"
         }
       },
@@ -300,7 +300,7 @@
           "long_minutes": "Tell me after"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it",
+          "on": "Nothing changes before you press Submit, which takes you back to the list",
           "long_by": "Of what you chose to show"
         }
       },
@@ -312,7 +312,7 @@
           "start_quiet": "In the quiet hours too"
         },
         "data_description": {
-          "on": "Submit takes you back to the list. Turn this off to go back without it"
+          "on": "Nothing changes before you press Submit, which takes you back to the list"
         }
       },
       "tell_hours": {

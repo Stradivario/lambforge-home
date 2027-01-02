@@ -575,10 +575,23 @@ class Teller:
         self._busy = False
         self._reports = asyncio.Lock()
         self._rules: dict[str, Rule] = {}
+        self._end: Callable[[], None] = lambda: None
 
     async def start(self, home_id: str) -> Callable[[], None]:
-        """Begin once Home Assistant is up; before that nothing is as it is."""
+        """Begin; what it returns ends it."""
         await self._told.load(home_id)
+        await self._begin()
+        return lambda: self._end()
+
+    async def change(self, wanted: dict[str, Any]) -> None:
+        """Something else was turned on or off: it counts from now on."""
+        self._end()
+        self._wanted = wanted
+        await self._begin()
+
+    async def _begin(self) -> None:
+        """Look once Home Assistant is up; before that nothing is as it is."""
+        self._end = lambda: None
         now = dt_util.utcnow()
         self._rules = {
             name: self._make(name, self._told.rules.get(name), now)
@@ -596,7 +609,7 @@ class Teller:
             if CONF_START not in self._wanted:
                 # a "the power went" of long ago is not waiting for its end
                 await self._told.remove()
-            return lambda: None
+            return
         stop: list[Callable[[], None]] = []
 
         @callback
@@ -618,7 +631,7 @@ class Teller:
             for one in stop:
                 one()
 
-        return end
+        self._end = end
 
     @staticmethod
     def _switch_of(name: str) -> str:

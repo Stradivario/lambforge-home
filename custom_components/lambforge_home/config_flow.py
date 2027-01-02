@@ -257,8 +257,6 @@ class ChooseFlow(OptionsFlowWithReload):
     # the summary above the list, the same when the form comes back
     _summary: dict[str, str] = {}
     _names: dict[str, str] = {}
-    # something about telling was kept in this flow
-    _is_told_anew = False
     # the question to the AI, which the person looks at before it is sent
     _asked: ask.Asked | None = None
     _asking: asyncio.Task[None] | None = None
@@ -384,9 +382,6 @@ class ChooseFlow(OptionsFlowWithReload):
         """The window was closed: nobody waits for the answer any more."""
         if self._asking:
             self._asking.cancel()
-        entries = self.hass.config_entries
-        if self._is_told_anew and entries.async_get_entry(self.handler):
-            entries.async_schedule_reload(self.handler)
 
     async def async_step_propose(
         self, user_input: dict[str, Any] | None = None
@@ -524,7 +519,7 @@ class ChooseFlow(OptionsFlowWithReload):
             start, end = user_input.get(QUIET_FROM), user_input.get(QUIET_TO)
             if bool(start) == bool(end):
                 quiet = {"from": start, "to": end} if start else {}
-                self._keep_told({**self._told, CONF_QUIET: quiet})
+                await self._keep_told({**self._told, CONF_QUIET: quiet})
                 return await self.async_step_tell()
             errors[QUIET_TO if start else QUIET_FROM] = "both_times"
         quiet = self._quiet_hours()
@@ -549,16 +544,13 @@ class ChooseFlow(OptionsFlowWithReload):
         """Everything is kept already."""
         return self.async_create_entry(data=dict(self.config_entry.options))
 
-    def _keep_told(self, told: dict[str, Any]) -> None:
-        """Keep it now, here in Home Assistant: the window may be closed any time.
-
-        It begins to count when the window closes (`async_remove`), so the home
-        does not connect anew after every form.
-        """
-        self._is_told_anew = True
+    async def _keep_told(self, told: dict[str, Any]) -> None:
+        """Keep it here in Home Assistant. It counts at once: the window may stay open."""
         self.hass.config_entries.async_update_entry(
             self.config_entry, options={**self.config_entry.options, CONF_TELL: told}
         )
+        if running := getattr(self.config_entry, "runtime_data", None):
+            await running.teller.change(told)
 
     def _is_old_server(self) -> bool:
         connection = self._connection
@@ -598,7 +590,7 @@ class ChooseFlow(OptionsFlowWithReload):
             told = self._told
             if not user_input.get(ON):
                 if told.pop(one, None) is not None:
-                    self._keep_told(told)
+                    await self._keep_told(told)
                 return await self.async_step_tell()
             if self._is_old_server():
                 errors[ON] = "old_server"
@@ -610,7 +602,7 @@ class ChooseFlow(OptionsFlowWithReload):
             if untold:
                 errors["left_people"] = "no_tracker"
             if not errors:
-                self._keep_told(
+                await self._keep_told(
                     {
                         CONF_QUIET: self._quiet_hours(),
                         **told,
@@ -625,8 +617,8 @@ class ChooseFlow(OptionsFlowWithReload):
                 probatio.Schema(
                     {probatio.Optional(name): field for name, field in fields.items()}
                 ),
-                # who opens it came to turn it on; nothing counts before they submit
-                user_input or {ON: True, **await self._tell_now(one)},
+                # the switch as it is now: what is only offered must not look kept
+                user_input or {ON: one in self._told, **await self._tell_now(one)},
             ),
             errors=errors,
             description_placeholders={"people": ", ".join(untold)},
